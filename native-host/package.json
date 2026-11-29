@@ -1,0 +1,14 @@
+{
+  "name": "flashcreator-native-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": "src/host.mjs",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build:win": "npx --yes @yao-pkg/pkg@6.26.1 src/host.mjs --target node22-win-x64 --fallback-to-source --compress GZip --output dist/flashcreator-agent.exe"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -1,7 +1,7 @@
 # Plan de desarrollo — Flash Creator
 
-- **Versión:** 1.2
-- **Fecha:** 26 de noviembre de 2026
+- **Versión:** 1.3
+- **Fecha:** 29 de noviembre de 2026
 - **Producto:** Flash Creator. **Auto Poster** es solo la extensión de referencia, no el nombre del producto nuevo.
 **Repositorio:** `ricardomaldonadomoreno/FlashCreator` (público, autorizado por el propietario).
 
@@ -34,6 +34,10 @@ extension/
 supabase/                Esquema/migraciones del backend, sin datos locales de video
 public/                  Iconos y recursos web públicos
 scripts/                 Comandos de desarrollo y empaquetado de la extensión
+native-host/             Host de consola Native Messaging, almacenamiento DPAPI y futuro agente Playwright
+  src/                   Protocolo local, configuración y adaptadores de proveedor
+  agent/skills/          Instrucciones versionadas del agente de cola TikTok Studio
+  install-windows.ps1    Registro local para el ID exacto de la extensión
 ```
 
 ## Mejoras comprometidas
@@ -64,7 +68,7 @@ scripts/                 Comandos de desarrollo y empaquetado de la extensión
 - Hotmart enviará eventos a un endpoint server-side que valide `X-HOTMART-HOTTOK`, procese idempotentemente el ID de evento y actualice la política de acceso. Reembolso, contracargo, cancelación y fechas de renovación se tratarán de manera distinta según la política; no se revocará acceso indiscriminadamente ante cualquier cancelación.
 - Vincular compra con cuenta mediante correo verificado o código temporal; nunca activar por un email escrito sin verificación. La extensión usará tokens de acceso de vida limitada y no contendrá secretos maestros.
 - Persistir solo datos necesarios para cuentas, acceso, instalaciones y recibos de webhooks. No persistir videos ni enviar archivos al backend.
-- Añadir después conectores de IA que permitan elegir proveedor/API, con claves guardadas del lado servidor cuando sea posible. Las claves personales utilizadas directamente por el usuario se gestionarán con consentimiento, almacenamiento seguro y límites claros.
+- OpenRouter dispone de una configuración inicial desde el host local de consola; la clave personal se protege en el equipo con DPAPI y no se guarda en el frontend ni en `chrome.storage`. Los proveedores adicionales y el uso remoto de visión quedan pendientes y requerirán consentimiento y límites claros. Las credenciales de servicios de Flash Creator seguirán exclusivamente del lado servidor.
 - La Content Posting API oficial de TikTok se evaluará por separado. Requiere aprobación del producto y scope aplicable, autorización del creador y cumplimiento de sus lineamientos de UX/auditoría. No se asumirá que sustituye TikTok Studio ni que admite programación futura hasta verificarlo en documentación oficial vigente y aprobación de TikTok.
 
 ## Decisiones de diseño
@@ -87,10 +91,11 @@ Tres direcciones consideradas: **consola de creador** (0.08), **editorial suave*
 
 1. **Base del producto:** estructura Next.js y agente lateral, paleta, importación local, metadatos/blobs separados y agenda preliminar.
 2. **Núcleo robusto:** persistencia de cola e índice, historial, reintentos seguros, transferencia binaria, reordenamiento y cálculo completo de horarios.
-3. **Beta supervisada de TikTok Studio:** conexión explícita a la pestaña activa de carga; luego transferencia local y preparación del formulario con controles y progreso; detenerse antes de la acción final para revisión y clic manual del usuario. La automatización de TikTok Studio no se presenta como aprobada por TikTok. La Content Posting API queda como alternativa separada y no es requisito de esta beta.
-4. **Cuenta y pagos:** login verificado, política de acceso, esquema de base, token temporal de extensión, webhook Hotmart idempotente y adaptador de pagos.
-5. **Beta y distribución:** validación con cuentas de prueba, reinicios, red irregular, cuotas locales, zonas horarias y límites; preparar privacidad, soporte y distribución Web Store.
-6. **Evolución:** localización, formatos nuevos como `.webm` solo tras comprobar compatibilidad, integraciones de IA configurables y otros proveedores de pago.
+3. **Beta supervisada de TikTok Studio:** conexión explícita a la pestaña activa de carga; transferencia local y preparación visible del formulario. La versión actual se detiene antes de la acción final y requiere clic manual; no se presenta como aprobada por TikTok.
+4. **Agente local con Playwright:** validar el host Native Messaging y DPAPI en Windows; abrir navegador visible con perfil local; implementar pasos secuenciales de carga, horario, verificación y pausa ante incertidumbre; probar en página simulada antes de una sesión real supervisada. La Content Posting API queda como alternativa separada.
+5. **Cuenta y pagos:** login verificado, política de acceso, esquema de base, token temporal de extensión, webhook Hotmart idempotente y adaptador de pagos.
+6. **Beta y distribución:** validación con cuentas de prueba, reinicios, red irregular, cuotas locales, zonas horarias y límites; preparar privacidad, soporte y distribución Web Store.
+7. **Evolución:** localización, formatos nuevos como `.webm` solo tras comprobar compatibilidad, proveedores de IA adicionales y otros proveedores de pago.
 
 ## Riesgos y límites
 
@@ -109,3 +114,14 @@ Tres direcciones consideradas: **consola de creador** (0.08), **editorial suave*
 - [TikTok Content Posting API](https://developers.tiktok.com/doc/content-posting-api-get-started)
 - [Hotmart Purchase Webhook](https://developers.hotmart.com/docs/en/2.0.0/webhook/purchase-webhook/)
 - [Restricciones y diseño del puente de transferencia local](docs/chrome-file-transfer-design.md)
+
+
+## Actualización 2026-11-29 — Conector de IA y host local
+
+La ruta de implementación aprobada mantiene la web y la extensión; no retoma Electron. La cola, los horarios y los videos permanecen locales en IndexedDB/`chrome.storage.local`. El Side Panel entrega los horarios como datos estructurados al host; no se requiere que la IA reconozca visualmente sus controles.
+
+La extensión incluye el permiso `nativeMessaging` y una sección para configurar OpenRouter. Un host nativo de consola recibe la clave mediante el protocolo local, la protege con DPAPI de Windows, obtiene el catálogo de modelos y ejecuta una prueba de texto breve. La clave no se guarda en `chrome.storage` ni se incluye en la web. Esta versión inicial solo incluye OpenRouter; proveedores compatibles con OpenAI quedan como siguiente mejora.
+
+Playwright vivirá en ese mismo host Node empaquetado como un ejecutable de consola sin Electron. La primera opción técnica es que el host abra una ventana de navegador visible, con perfil local persistente y sesión iniciada manualmente por el usuario. La IA podrá clasificar texto de página y, si el usuario lo habilita, capturas visibles de TikTok Studio; nunca recibirá el video ni credenciales. El host opera únicamente mediante interfaz visible y no consulta APIs de TikTok.
+
+Estado del trabajo: la especificación del agente está en `native-host/agent/skills/tiktok-studio-queue/SKILL.md`; el formulario de IA, el protocolo, el almacenamiento DPAPI, el catálogo OpenRouter, las pruebas y el script de registro de Windows ya tienen una primera implementación. El paquete Windows se genera desde `native-host/`; falta validar el `.exe` y el registro con Chrome en un equipo Windows. Playwright, el flujo de carga-programación-confirmación y la prueba real siguen pendientes. No se afirma que la automatización de programación ya funcione.

@@ -1,4 +1,5 @@
 import { addVideos, findPossibleDuplicateFiles, listVideoMetadata, removeVideo } from "./core/local-media-store.mjs";
+import { initializeAiSettingsUi } from "./core/ai-settings-ui.mjs";
 import { DEFAULT_SCHEDULE, formatSlotForDisplay, planSchedule } from "./core/scheduler.mjs";
 import { isSupportedStudioUploadUrl, TIKTOK_STUDIO_UPLOAD_URL } from "./core/studio-target.mjs";
 import { MAX_PRE_SUBMIT_RETRIES, queueIsEditable, queueItemStatusLabel, QUEUE_ITEM_STATUSES, readQueue, reconcileQueueVideoIds, writeQueue } from "./core/queue-store.mjs";
@@ -701,6 +702,7 @@ elements.picker.addEventListener("change", handleImport);
 elements.planButton.addEventListener("click", handlePlan);
 elements.studioOpen.addEventListener("click", openStudio);
 elements.studioConnect.addEventListener("click", connectToActiveStudioTab);
+initializeAiSettingsUi();
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => handleStudioRuntimeMessage(message, sender, sendResponse));
 document.querySelectorAll(".schedule-card input").forEach((input) => {
   input.addEventListener("input", handleScheduleChange);

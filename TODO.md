@@ -84,7 +84,7 @@ El estado se marca por resultado entregable. La primera versión web y el Side P
 
 - La interfaz inicial está en español; cuando los selectores y mensajes se estabilicen, los textos del panel y del motor se moverán a `chrome.i18n` con traducción mantenible.
 - Solo se añadirán formatos como `.webm` después de confirmar compatibilidad real en la ruta de TikTok escogida.
-- Se preparan adaptadores de IA para que el usuario pueda conectar servicios/APIs; las claves no se publican en JavaScript distribuido y su uso requiere consentimiento.
+- OpenRouter ya tiene un adaptador inicial desde el host local; faltan otros proveedores compatibles y el uso de capacidades de visión, que requerirá consentimiento específico.
 - La Content Posting API oficial de TikTok se evalúa como una vía distinta; no se asume que reemplaza la programación de Studio antes de verificar scopes, aprobación, límites y experiencia de usuario.
 
 ## 11. Privacidad, seguridad y distribución — Pendiente
@@ -94,3 +94,22 @@ El estado se marca por resultado entregable. La primera versión web y el Side P
 - Antes de abrir ventas, se publican privacidad, condiciones, contacto, soporte y procedimiento de eliminación de cuenta.
 - Se revisan políticas de Chrome Web Store y condiciones aplicables de TikTok antes de distribuir públicamente.
 - La licencia controla el acceso al servicio, pero no se presenta como protección infalible contra modificaciones de código que corre localmente.
+
+
+## 12. Conector de IA, host local y Playwright — En progreso
+
+- [x] Añadir al Side Panel una sección para OpenRouter, con selector de modelos, marcador de capacidad de imagen, prueba de conexión y borrado de clave.
+- [x] Añadir un botón visible para reintentar la conexión del host y limpiar el campo de clave incluso si falla el guardado.
+- [x] Implementar protocolo Native Messaging, controlador de configuración, almacén separado de credenciales y pruebas con claves simuladas.
+- [x] Proteger la clave en Windows mediante DPAPI del usuario actual; los ajustes de texto no contienen la clave y la extensión no la persiste en `chrome.storage`.
+- [x] Añadir script PowerShell para registrar el host con el ID exacto de la extensión en el registro de usuario de Chrome.
+- [x] Hacer que la desinstalación borre el almacén de credenciales y elimine solo el manifiesto de Flash Creator, preservando otros hosts Native Messaging.
+- [x] Definir el contrato del agente en `native-host/agent/skills/tiktok-studio-queue/SKILL.md`.
+- [ ] Validar en Windows que el ejecutable empaquetado arranca desde Chrome Native Messaging y que DPAPI cifra, recupera y elimina la clave.
+- [ ] Añadir API compatibles con OpenAI además de OpenRouter, manteniendo endpoints HTTPS y secretos solo en el host.
+- [ ] Integrar Playwright en el host y abrir una ventana visible con perfil local persistente; el usuario inicia sesión manualmente y verifica la cuenta correcta.
+- [ ] Transferir un video activo desde IndexedDB al host mediante fragmentos acotados y archivo temporal local; no usar Base64 completo ni enviar videos a la IA.
+- [ ] Implementar la máquina de estados de carga, espera, slot de fecha/hora, validación, clic único de Programar, confirmación inequívoca y avance secuencial.
+- [ ] Pausar ante CAPTCHA, sesión vencida, diálogos inesperados, controles ambiguos, confirmación ausente o posible efecto externo duplicado.
+- [ ] Probar primero con página simulada; luego hacer una prueba real supervisada con la cuenta de prueba y documentar el resultado observado.
+- [ ] Antes de enviar capturas a un modelo remoto, mostrar consentimiento y explicar que pueden incluir datos visibles de TikTok Studio; mantener desactivado ese envío hasta que el usuario lo habilite.

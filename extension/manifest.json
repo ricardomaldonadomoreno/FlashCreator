@@ -10,7 +10,8 @@
     "storage",
     "unlimitedStorage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "nativeMessaging"
   ],
   "action": {
     "default_title": "Abrir Flash Creator"

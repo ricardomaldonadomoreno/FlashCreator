@@ -12,7 +12,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test extension/core/*.test.mjs",
-    "extension:check": "node scripts/check-extension.mjs"
+    "extension:check": "node scripts/check-extension.mjs",
+    "agent:test": "node --test native-host/test/*.test.mjs"
   },
   "dependencies": {
     "lucide-react": "1.80.0",

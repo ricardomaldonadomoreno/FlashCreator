@@ -28,6 +28,37 @@
         <p><strong>Transferencia supervisada de un video.</strong> Tras confirmarlo, el archivo local llega al control de TikTok Studio; Flash Creator no pulsa Programar.</p>
       </section>
 
+      <section class="section-card ai-card" aria-labelledby="ai-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">AGENTE LOCAL</p><h2 id="ai-title">Proveedor de IA</h2></div>
+          <span class="ai-indicator" aria-hidden="true">AI</span>
+        </div>
+        <p class="helper ai-copy">La clave se envía localmente al componente del equipo; no se persiste en el almacenamiento de Chrome ni en la web. Los videos nunca se envían al modelo.</p>
+        <button class="button-secondary" id="ai-config-toggle" type="button">Configurar agente de IA</button>
+        <button class="button-secondary ai-retry" id="ai-retry-host" type="button">Volver a comprobar el host local</button>
+        <div class="ai-form" id="ai-config-form" hidden>
+          <label class="ai-field">Proveedor
+            <select id="ai-provider">
+              <option value="openrouter">OpenRouter</option>
+            </select>
+          </label>
+          <div class="ai-model-row">
+            <label class="ai-field">Modelo
+              <select id="ai-model"><option value="">Selecciona un modelo</option></select>
+            </label>
+            <button class="button-secondary ai-load-models" id="ai-load-models" type="button" disabled>Cargar modelos</button>
+          </div>
+          <label class="ai-field">Clave de API
+            <input id="ai-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="Pega tu clave de OpenRouter" />
+          </label>
+          <p class="helper ai-privacy">La prueba envía una solicitud de texto muy breve y puede consumir algunos créditos del modelo.</p>
+          <button class="button-primary" id="ai-save" type="button" disabled>Guardar en este equipo</button>
+          <button class="button-secondary" id="ai-test" type="button" disabled>Probar conexión</button>
+          <button class="button-secondary ai-clear" id="ai-clear" type="button" disabled>Borrar clave guardada</button>
+        </div>
+        <p class="ai-status" id="ai-status" role="status" aria-live="polite">Comprobando el host local…</p>
+      </section>
+
       <section class="section-card studio-card" aria-labelledby="studio-title">
         <div class="section-heading">
           <div><p class="eyebrow">03 / CONECTAR</p><h2 id="studio-title">TikTok Studio</h2></div>
