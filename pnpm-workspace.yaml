@@ -1,4 +1,5 @@
-packages: []
+packages:
+  - desktop
 allowBuilds: {}
 minimumReleaseAgeExclude:
   - lucide-react@1.80.0
