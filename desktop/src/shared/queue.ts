@@ -14,3 +14,21 @@ export interface PublishingQueueView {
   updatedAt: string;
   items: PublishingQueueItemView[];
 }
+
+export const MAX_PUBLISHING_QUEUE_ITEMS = 90;
+
+export interface FolderQueueImportSummary {
+  eligibleFiles: number;
+  addedToLibrary: number;
+  addedToQueue: number;
+  alreadyQueued: number;
+  skippedUnsupported: number;
+  unavailableFiles: number;
+}
+
+export interface FolderQueueImportResult {
+  canceled: boolean;
+  library: MediaLibraryItem[];
+  queue: PublishingQueueView;
+  summary: FolderQueueImportSummary;
+}

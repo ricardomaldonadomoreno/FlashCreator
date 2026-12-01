@@ -1,5 +1,5 @@
 import type { MediaLibraryItem } from "../../shared/media";
-import type { PublishingQueueView } from "../../shared/queue";
+import type { FolderQueueImportResult, PublishingQueueView } from "../../shared/queue";
 
 export {};
 
@@ -13,6 +13,7 @@ declare global {
       };
       getMediaLibrary: () => Promise<MediaLibraryItem[]>;
       selectMediaFiles: () => Promise<MediaLibraryItem[]>;
+      selectFolderAndQueue: () => Promise<FolderQueueImportResult>;
       removeMediaFile: (videoId: string) => Promise<MediaLibraryItem[]>;
       getPublishingQueue: () => Promise<PublishingQueueView>;
       addVideoToQueue: (videoId: string) => Promise<PublishingQueueView>;

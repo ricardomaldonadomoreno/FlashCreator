@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
-import type { PublishingQueueView } from "../../shared/queue";
+import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView } from "../../shared/queue";
 
 type AppSection = "home" | "publisher" | "video-creator";
 
@@ -106,6 +106,46 @@ export function App() {
       setNotice(addedCount > 0
         ? `Se agregaron ${addedCount} ${addedCount === 1 ? "video" : "videos"} a tu biblioteca local.`
         : "No se agregaron archivos nuevos. Puedes seleccionar MP4 o MOV que aún no estén en la biblioteca.");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddFolderToQueue(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await window.flashCreator.selectFolderAndQueue();
+      setItems(result.library);
+      setQueue(result.queue);
+      setQueueReady(true);
+
+      if (result.canceled) {
+        setNotice("No se seleccionó una carpeta; no se hicieron cambios.");
+        return;
+      }
+
+      const summary = result.summary;
+      if (summary.eligibleFiles === 0) {
+        const ignored = summary.skippedUnsupported > 0
+          ? ` Se ignoraron ${summary.skippedUnsupported} archivos con otros formatos.`
+          : "";
+        setNotice(`No se encontraron archivos MP4 o MOV en la carpeta seleccionada.${ignored} No se escanean subcarpetas.`);
+        return;
+      }
+
+      const details = [
+        `${summary.eligibleFiles} ${summary.eligibleFiles === 1 ? "video compatible" : "videos compatibles"} encontrados`,
+        `${summary.addedToLibrary} nuevos en biblioteca`,
+        `${summary.addedToQueue} agregados a la cola`,
+      ];
+      if (summary.alreadyQueued > 0) details.push(`${summary.alreadyQueued} ya estaban en la cola`);
+      if (summary.skippedUnsupported > 0) details.push(`${summary.skippedUnsupported} archivos ignorados por formato`);
+      if (summary.unavailableFiles > 0) details.push(`${summary.unavailableFiles} archivos no disponibles`);
+      setNotice(`${details.join(" · ")}. Los nuevos se ordenaron alfabéticamente; no se escanean subcarpetas.`);
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
@@ -242,8 +282,8 @@ export function App() {
             <p className="eyebrow">AGENTE PUBLICADOR DE TIKTOK</p>
             <h1 id="library-title">Tu biblioteca de videos, en este equipo.</h1>
             <p className="description">
-              Agrega clips MP4 o MOV para organizarlos en Flash Creator. La app guarda la referencia local;
-              no copia ni sube el archivo.
+              Selecciona una carpeta para agregar sus videos MP4 o MOV del nivel principal a la biblioteca y a la cola,
+              en orden alfabético y hasta 90 elementos. Los archivos originales permanecen en su ubicación; no se copian ni se suben.
             </p>
           </section>
 
@@ -256,10 +296,15 @@ export function App() {
                 <h2 id="library-section-title">Biblioteca local</h2>
                 <p>{items.length} {items.length === 1 ? "video" : "videos"} registrados</p>
               </div>
-              <button className="primary-button" type="button" onClick={handleAddVideos} disabled={busy || loading}>
-                <span className="plus-mark" aria-hidden="true">+</span>
-                {busy ? "Procesando…" : "Agregar videos"}
-              </button>
+              <div className="library-actions">
+                <button className="folder-queue-button" type="button" onClick={handleAddFolderToQueue} disabled={busy || loading}>
+                  {busy ? "Procesando…" : "Agregar carpeta a cola"}
+                </button>
+                <button className="secondary-button" type="button" onClick={handleAddVideos} disabled={busy || loading}>
+                  <span className="plus-mark" aria-hidden="true">+</span>
+                  Agregar videos
+                </button>
+              </div>
             </div>
 
             {loading ? (
@@ -268,7 +313,7 @@ export function App() {
               <div className="empty-state">
                 <span className="empty-mark" aria-hidden="true">FC</span>
                 <strong>Aún no hay videos en la biblioteca</strong>
-                <span>Selecciona uno o varios archivos MP4 o MOV para empezar.</span>
+                <span>Selecciona una carpeta para agregar sus videos MP4 o MOV directamente a biblioteca y cola.</span>
               </div>
             ) : (
               <ul className="media-list" aria-label="Videos de la biblioteca local">
@@ -296,9 +341,9 @@ export function App() {
                         className={`queue-add-button${isQueued ? " is-queued" : ""}`}
                         type="button"
                         onClick={() => void handleAddToQueue(item.id)}
-                        disabled={busy || loading || !queueReady || !item.available || isQueued}
+                        disabled={busy || loading || !queueReady || !item.available || isQueued || queue.items.length >= MAX_PUBLISHING_QUEUE_ITEMS}
                         aria-label={isQueued ? `${item.name} ya está en la cola` : `Agregar ${item.name} a la cola`}
-                        title={!item.available ? "El archivo original no está disponible" : isQueued ? "Este video ya está en la cola" : "Agregar al final de la cola local"}
+                        title={!item.available ? "El archivo original no está disponible" : isQueued ? "Este video ya está en la cola" : queue.items.length >= MAX_PUBLISHING_QUEUE_ITEMS ? `La cola llegó al límite de ${MAX_PUBLISHING_QUEUE_ITEMS} videos` : "Agregar al final de la cola local"}
                       >
                         {isQueued ? "En cola" : "Agregar a cola"}
                       </button>
@@ -328,9 +373,9 @@ export function App() {
             <div className="queue-header">
               <div>
                 <h2 id="queue-title">Cola de publicación</h2>
-                <p>{queue.items.length} {queue.items.length === 1 ? "video" : "videos"} · orden local</p>
+                <p>{queue.items.length}/{MAX_PUBLISHING_QUEUE_ITEMS} videos · orden local</p>
               </div>
-              <span className="queue-count" aria-label={`${queue.items.length} videos en cola`}>{String(queue.items.length).padStart(2, "0")}</span>
+              <span className="queue-count" aria-label={`${queue.items.length} de ${MAX_PUBLISHING_QUEUE_ITEMS} videos en cola`}>{queue.items.length}/{MAX_PUBLISHING_QUEUE_ITEMS}</span>
             </div>
 
             {!queueReady ? (
@@ -338,7 +383,7 @@ export function App() {
             ) : queue.items.length === 0 ? (
               <div className="queue-empty">
                 <strong>La cola está vacía</strong>
-                <span>Agrega videos desde la biblioteca para definir el orden de trabajo.</span>
+                <span>Elige una carpeta para cargar todos sus videos compatibles directamente aquí.</span>
               </div>
             ) : (
               <ol className="queue-list" aria-label="Orden de la cola de publicación">

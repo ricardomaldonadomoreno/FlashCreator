@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFile, mkdir, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { readFile, mkdir, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, extname, join, normalize, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -11,10 +11,12 @@ import {
 } from "electron";
 import type { MediaLibraryItem, StoredMediaItem, SupportedVideoExtension } from "../shared/media";
 import type {
+  FolderQueueImportResult,
   PublishingQueueItemView,
   PublishingQueueView,
   StoredPublishingQueueItem,
 } from "../shared/queue";
+import { MAX_PUBLISHING_QUEUE_ITEMS } from "../shared/queue";
 
 const LIBRARY_VERSION = 1;
 const LIBRARY_FILENAME = "media-library.json";
@@ -246,6 +248,129 @@ async function selectVideos(): Promise<MediaLibraryItem[]> {
   return getLibrary();
 }
 
+async function selectFolderAndQueue(): Promise<FolderQueueImportResult> {
+  if (!mainWindow) throw new Error("La ventana de Flash Creator no está disponible.");
+
+  const selection = await dialog.showOpenDialog(mainWindow, {
+    title: "Seleccionar carpeta de videos para la cola",
+    properties: ["openDirectory"],
+  });
+  if (selection.canceled || !selection.filePaths[0]) {
+    return {
+      canceled: true,
+      library: await getLibrary(),
+      queue: await getPublishingQueue(),
+      summary: { eligibleFiles: 0, addedToLibrary: 0, addedToQueue: 0, alreadyQueued: 0, skippedUnsupported: 0, unavailableFiles: 0 },
+    };
+  }
+
+  const selectedFolder = selection.filePaths[0];
+  const directoryEntries = await readdir(selectedFolder, { withFileTypes: true });
+  const candidates: Array<{ name: string; extension: SupportedVideoExtension }> = [];
+  let skippedUnsupported = 0;
+
+  for (const entry of directoryEntries) {
+    if (!entry.isFile()) continue;
+    const extension = extname(entry.name).toLowerCase();
+    if (!SUPPORTED_EXTENSIONS.has(extension as SupportedVideoExtension)) {
+      skippedUnsupported += 1;
+      continue;
+    }
+    candidates.push({ name: entry.name, extension: extension as SupportedVideoExtension });
+  }
+  candidates.sort((left, right) => left.name.localeCompare(right.name, "es", { numeric: true, sensitivity: "base" }));
+
+  const [library, queue] = await Promise.all([readStoredLibrary(), readStoredQueue()]);
+  const mediaByPath = new Map(library.map((item) => [pathKey(item.path), item]));
+  const queueIds = new Set(queue.items.map((item) => item.videoId));
+  const nextLibrary = [...library];
+  const newQueueItems: StoredPublishingQueueItem[] = [];
+  let eligibleFiles = 0;
+  let addedToLibrary = 0;
+  let alreadyQueued = 0;
+  let unavailableFiles = 0;
+
+  for (const candidate of candidates) {
+    const filePath = resolve(selectedFolder, candidate.name);
+    let fileStats;
+    try {
+      fileStats = await stat(filePath);
+    } catch {
+      unavailableFiles += 1;
+      continue;
+    }
+    if (!fileStats.isFile()) {
+      unavailableFiles += 1;
+      continue;
+    }
+    eligibleFiles += 1;
+
+    const key = pathKey(filePath);
+    let media = mediaByPath.get(key);
+    if (!media) {
+      media = {
+        id: randomUUID(),
+        path: filePath,
+        name: basename(filePath),
+        extension: candidate.extension,
+        mimeType: candidate.extension === ".mp4" ? "video/mp4" : "video/quicktime",
+        sizeBytes: fileStats.size,
+        lastModifiedAt: fileStats.mtime.toISOString(),
+        lastModifiedMs: fileStats.mtimeMs,
+        addedAt: new Date().toISOString(),
+      };
+      nextLibrary.push(media);
+      mediaByPath.set(key, media);
+      addedToLibrary += 1;
+    }
+
+    if (queueIds.has(media.id)) {
+      alreadyQueued += 1;
+      continue;
+    }
+    newQueueItems.push({ videoId: media.id, addedAt: new Date().toISOString() });
+    queueIds.add(media.id);
+  }
+
+  const availableSlots = Math.max(0, MAX_PUBLISHING_QUEUE_ITEMS - queue.items.length);
+  if (newQueueItems.length > availableSlots) {
+    throw new Error(
+      `La carpeta requiere agregar ${newQueueItems.length} videos, pero solo quedan ${availableSlots} espacios. `
+      + `La cola admite ${MAX_PUBLISHING_QUEUE_ITEMS} videos en total. No se hizo ningún cambio; quita videos de la cola o selecciona una carpeta más pequeña.`,
+    );
+  }
+
+  if (addedToLibrary > 0) await writeStoredLibrary(nextLibrary);
+  if (newQueueItems.length > 0) {
+    try {
+      await writeStoredQueue([...queue.items, ...newQueueItems]);
+    } catch {
+      if (addedToLibrary > 0) {
+        try {
+          await writeStoredLibrary(library);
+        } catch {
+          throw new Error("No se pudo guardar la cola ni restaurar la biblioteca. No borres los videos originales; revisa el almacenamiento local de Flash Creator.");
+        }
+      }
+      throw new Error("No se pudo guardar la cola local; la biblioteca anterior fue restaurada.");
+    }
+  }
+
+  return {
+    canceled: false,
+    library: await getLibrary(),
+    queue: await getPublishingQueue(),
+    summary: {
+      eligibleFiles,
+      addedToLibrary,
+      addedToQueue: newQueueItems.length,
+      alreadyQueued,
+      skippedUnsupported,
+      unavailableFiles,
+    },
+  };
+}
+
 async function removeVideo(videoId: unknown): Promise<MediaLibraryItem[]> {
   const id = requireVideoId(videoId);
   const queue = await readStoredQueue();
@@ -274,6 +399,9 @@ async function addVideoToQueue(videoId: unknown): Promise<PublishingQueueView> {
 
   const queue = await readStoredQueue();
   if (queue.items.some((item) => item.videoId === id)) return getPublishingQueue();
+  if (queue.items.length >= MAX_PUBLISHING_QUEUE_ITEMS) {
+    throw new Error(`La cola ya alcanzó su límite de ${MAX_PUBLISHING_QUEUE_ITEMS} videos. Quita uno antes de agregar otro.`);
+  }
 
   await writeStoredQueue([...queue.items, { videoId: id, addedAt: new Date().toISOString() }]);
   return getPublishingQueue();
@@ -342,6 +470,11 @@ ipcMain.handle("media:get-library", async (event) => {
 ipcMain.handle("media:select-videos", async (event) => {
   assertTrustedRenderer(event);
   return withSerializedMutation(selectVideos);
+});
+
+ipcMain.handle("queue:select-folder", async (event) => {
+  assertTrustedRenderer(event);
+  return withSerializedMutation(selectFolderAndQueue);
 });
 
 ipcMain.handle("media:remove-video", async (event, videoId: unknown) => {
