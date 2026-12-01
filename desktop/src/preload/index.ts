@@ -1,4 +1,5 @@
-import { contextBridge } from "electron";
+import { contextBridge, ipcRenderer } from "electron";
+import type { MediaLibraryItem } from "../shared/media";
 
 const runtimeInfo = Object.freeze({
   electron: process.versions.electron ?? "desconocido",
@@ -8,4 +9,8 @@ const runtimeInfo = Object.freeze({
 
 contextBridge.exposeInMainWorld("flashCreator", {
   getRuntimeInfo: () => ({ ...runtimeInfo }),
+  getMediaLibrary: () => ipcRenderer.invoke("media:get-library") as Promise<MediaLibraryItem[]>,
+  selectMediaFiles: () => ipcRenderer.invoke("media:select-videos") as Promise<MediaLibraryItem[]>,
+  removeMediaFile: (videoId: string) =>
+    ipcRenderer.invoke("media:remove-video", videoId) as Promise<MediaLibraryItem[]>,
 });
