@@ -306,12 +306,30 @@ async function moveQueuedVideo(videoId: unknown, direction: unknown): Promise<Pu
   return getPublishingQueue();
 }
 
+function isExpectedRendererLocation(candidateUrl: string): boolean {
+  try {
+    const candidate = new URL(candidateUrl);
+    const expected = new URL(expectedRendererUrl);
+    if (candidate.protocol !== expected.protocol || candidate.host !== expected.host) return false;
+
+    const normalizePath = (value: string): string => {
+      const trimmed = value.replace(/\/+$/, "");
+      const path = trimmed || "/";
+      return process.platform === "win32" && candidate.protocol === "file:" ? path.toLowerCase() : path;
+    };
+
+    return normalizePath(candidate.pathname) === normalizePath(expected.pathname);
+  } catch {
+    return false;
+  }
+}
+
 function assertTrustedRenderer(event: IpcMainInvokeEvent): void {
   const frame = event.senderFrame;
   if (!mainWindow || event.sender !== mainWindow.webContents || !frame || frame !== event.sender.mainFrame) {
     throw new Error("Solicitud rechazada: origen de interfaz no confiable.");
   }
-  if (frame.url !== expectedRendererUrl) {
+  if (!isExpectedRendererLocation(frame.url)) {
     throw new Error("Solicitud rechazada: la ventana no está mostrando la interfaz local.");
   }
 }
@@ -375,7 +393,7 @@ function createMainWindow(): void {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event, url) => {
-    if (url !== expectedRendererUrl) event.preventDefault();
+    if (!isExpectedRendererLocation(url)) event.preventDefault();
   });
 
   const rendererUrl = process.env.ELECTRON_RENDERER_URL;
