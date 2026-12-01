@@ -235,3 +235,128 @@ h1 { max-width: 780px; margin: 0; color: var(--paper); font-size: clamp(34px, 4v
   .runtime-card { flex-wrap: wrap; justify-content: flex-start; gap: 10px 15px; font-size: 9px; }
   .runtime-card > span { flex-basis: 100%; }
 }
+
+
+/* Inicio de Flash Creator y navegación entre secciones */
+.brand-lockup {
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.brand-lockup:hover .brand-name { color: var(--celadon); }
+.brand-logo { display: block; flex: 0 0 42px; }
+.topbar-actions { display: flex; align-items: center; gap: 12px; }
+.section-back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #aab5c2;
+  background: transparent;
+  font-size: 11px;
+  cursor: pointer;
+}
+.section-back-button:hover { border-color: var(--line); color: var(--paper); }
+
+.home-page {
+  min-height: calc(100vh - 77px);
+  display: flex;
+  flex-direction: column;
+  padding-top: 62px;
+}
+.home-welcome { max-width: 820px; }
+.home-welcome h1 { max-width: 800px; }
+.home-welcome h1 span { color: var(--celadon); }
+.home-welcome .description { margin-top: 14px; }
+.modules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin-top: 35px;
+}
+.module-card {
+  min-height: 245px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 22px 23px 19px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  color: var(--paper);
+  background: linear-gradient(145deg, rgba(20, 34, 59, .78), rgba(12, 21, 37, .88));
+  text-align: left;
+  cursor: pointer;
+  transition: transform .18s ease, border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.module-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(169, 205, 190, .45);
+  background: linear-gradient(145deg, rgba(27, 45, 69, .96), rgba(14, 27, 46, .96));
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .17);
+}
+.module-card:focus-visible { outline-offset: 4px; }
+.module-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 17px;
+  border: 1px solid rgba(169, 205, 190, .18);
+  border-radius: 13px;
+  color: var(--celadon);
+  background: rgba(169, 205, 190, .05);
+}
+.module-icon svg { width: 38px; height: 38px; }
+.module-kicker { color: var(--celadon); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; letter-spacing: .15em; }
+.module-card strong { margin-top: 8px; font-size: 16px; font-weight: 650; letter-spacing: -.02em; }
+.module-description { max-width: 470px; margin-top: 8px; color: #94a1b3; font-size: 11px; line-height: 1.65; }
+.module-link { display: flex; gap: 8px; align-items: center; margin-top: auto; padding-top: 18px; color: var(--gold); font-size: 10px; font-weight: 700; }
+.module-link span { font-size: 15px; transition: transform .18s ease; }
+.module-card:hover .module-link span { transform: translateX(3px); }
+.home-footer {
+  margin-top: auto;
+  padding: 24px 0 4px;
+  color: #718095;
+  font-size: 10px;
+  letter-spacing: .04em;
+  text-align: center;
+}
+
+.coming-soon {
+  min-height: calc(100vh - 77px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 670px;
+  margin: 0 auto;
+  padding: 0 24px 50px;
+}
+.coming-soon-icon {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 27px;
+  border: 1px solid rgba(169, 205, 190, .2);
+  border-radius: 16px;
+  color: var(--celadon);
+  background: rgba(169, 205, 190, .05);
+}
+.coming-soon-icon svg { width: 45px; height: 45px; }
+.coming-soon h1 { font-size: clamp(32px, 4vw, 44px); }
+.coming-soon .description { margin-top: 14px; }
+.return-button { margin-top: 23px; }
+
+@media (max-width: 760px) {
+  .workspace { padding-right: 22px; padding-left: 22px; }
+  .home-page { padding-top: 42px; }
+  .modules-grid { grid-template-columns: 1fr; margin-top: 26px; }
+  .module-card { min-height: 220px; }
+  .home-footer { padding-top: 30px; }
+}
