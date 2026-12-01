@@ -1,7 +1,14 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
+import type { PublishingQueueView } from "../../shared/queue";
 
 type AppSection = "home" | "publisher" | "video-creator";
+
+const EMPTY_QUEUE: PublishingQueueView = {
+  version: 1,
+  updatedAt: "",
+  items: [],
+};
 
 function FlashCreatorLogo() {
   return (
@@ -36,12 +43,14 @@ function formatFileSize(bytes: number): string {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "Ocurrió un error al acceder a la biblioteca local.";
+  return error instanceof Error ? error.message : "Ocurrió un error al acceder a los datos locales.";
 }
 
 export function App() {
   const [activeSection, setActiveSection] = useState<AppSection>("home");
   const [items, setItems] = useState<MediaLibraryItem[]>([]);
+  const [queue, setQueue] = useState<PublishingQueueView>(EMPTY_QUEUE);
+  const [queueReady, setQueueReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,17 +59,39 @@ export function App() {
   useEffect(() => {
     if (activeSection !== "publisher") return;
     let active = true;
-    window.flashCreator.getMediaLibrary()
-      .then((library) => { if (active) setItems(library); })
-      .catch((reason: unknown) => { if (active) setError(errorMessage(reason)); })
-      .finally(() => { if (active) setLoading(false); });
+
+    void Promise.allSettled([
+      window.flashCreator.getMediaLibrary(),
+      window.flashCreator.getPublishingQueue(),
+    ]).then(([libraryResult, queueResult]) => {
+      if (!active) return;
+      if (libraryResult.status === "fulfilled") {
+        setItems(libraryResult.value);
+      } else {
+        setError(errorMessage(libraryResult.reason));
+      }
+      if (queueResult.status === "fulfilled") {
+        setQueue(queueResult.value);
+        setQueueReady(true);
+      } else {
+        setQueue(EMPTY_QUEUE);
+        setQueueReady(false);
+        setError(errorMessage(queueResult.reason));
+      }
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+
     return () => { active = false; };
   }, [activeSection]);
 
   function openSection(section: AppSection): void {
     setError(null);
     setNotice(null);
-    if (section === "publisher") setLoading(true);
+    if (section === "publisher") {
+      setLoading(true);
+      setQueueReady(false);
+    }
     setActiveSection(section);
   }
 
@@ -82,7 +113,7 @@ export function App() {
     }
   }
 
-  async function handleRemove(videoId: string): Promise<void> {
+  async function handleRemoveLibraryVideo(videoId: string): Promise<void> {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -97,12 +128,58 @@ export function App() {
     }
   }
 
+  async function handleAddToQueue(videoId: string): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setQueue(await window.flashCreator.addVideoToQueue(videoId));
+      setQueueReady(true);
+      setNotice("Video agregado al final de la cola local.");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRemoveFromQueue(videoId: string): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setQueue(await window.flashCreator.removeVideoFromQueue(videoId));
+      setQueueReady(true);
+      setNotice("Video quitado de la cola. Sigue en tu biblioteca local.");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMoveInQueue(videoId: string, direction: -1 | 1): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setQueue(await window.flashCreator.moveQueuedVideo(videoId, direction));
+      setQueueReady(true);
+      setNotice("Orden de la cola actualizado.");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const runtime = window.flashCreator.getRuntimeInfo();
   const sectionName = activeSection === "publisher"
     ? "Agente publicador de TikTok"
     : activeSection === "video-creator"
       ? "Creador de videos"
       : "Inicio";
+  const queuedVideoIds = new Set(queue.items.map((item) => item.videoId));
 
   return (
     <main className="workspace">
@@ -170,6 +247,9 @@ export function App() {
             </p>
           </section>
 
+          {error && <div className="message error-message page-message" role="alert">{error}</div>}
+          {notice && <div className="message notice-message page-message" role="status">{notice}</div>}
+
           <section className="library-card" aria-labelledby="library-section-title">
             <div className="library-header">
               <div>
@@ -182,11 +262,8 @@ export function App() {
               </button>
             </div>
 
-            {error && <div className="message error-message" role="alert">{error}</div>}
-            {notice && <div className="message notice-message" role="status">{notice}</div>}
-
             {loading ? (
-              <div className="empty-state" role="status">Cargando la biblioteca guardada en este equipo…</div>
+              <div className="empty-state" role="status">Cargando biblioteca y cola local…</div>
             ) : items.length === 0 ? (
               <div className="empty-state">
                 <span className="empty-mark" aria-hidden="true">FC</span>
@@ -196,6 +273,7 @@ export function App() {
             ) : (
               <ul className="media-list" aria-label="Videos de la biblioteca local">
                 {items.map((item) => {
+                  const isQueued = queuedVideoIds.has(item.id);
                   const fileState = !item.available
                     ? { label: "No encontrado", className: "missing" }
                     : item.changedSinceAdded
@@ -215,12 +293,22 @@ export function App() {
                         <span className="state-dot" />{fileState.label}
                       </span>
                       <button
+                        className={`queue-add-button${isQueued ? " is-queued" : ""}`}
+                        type="button"
+                        onClick={() => void handleAddToQueue(item.id)}
+                        disabled={busy || loading || !queueReady || !item.available || isQueued}
+                        aria-label={isQueued ? `${item.name} ya está en la cola` : `Agregar ${item.name} a la cola`}
+                        title={!item.available ? "El archivo original no está disponible" : isQueued ? "Este video ya está en la cola" : "Agregar al final de la cola local"}
+                      >
+                        {isQueued ? "En cola" : "Agregar a cola"}
+                      </button>
+                      <button
                         className="remove-button"
                         type="button"
-                        onClick={() => void handleRemove(item.id)}
-                        disabled={busy}
+                        onClick={() => void handleRemoveLibraryVideo(item.id)}
+                        disabled={busy || !queueReady || isQueued}
                         aria-label={`Quitar ${item.name} de la biblioteca`}
-                        title="Quitar de la biblioteca; no elimina el archivo original"
+                        title={isQueued ? "Primero quita este video de la cola" : "Quitar de la biblioteca; no elimina el archivo original"}
                       >
                         Quitar
                       </button>
@@ -233,6 +321,78 @@ export function App() {
             <div className="privacy-note">
               <span className="privacy-indicator" aria-hidden="true" />
               Solo se guardan metadatos y la ruta local. El video original no se copia ni se envía a un servidor.
+            </div>
+          </section>
+
+          <section className="queue-card" aria-labelledby="queue-title">
+            <div className="queue-header">
+              <div>
+                <h2 id="queue-title">Cola de publicación</h2>
+                <p>{queue.items.length} {queue.items.length === 1 ? "video" : "videos"} · orden local</p>
+              </div>
+              <span className="queue-count" aria-label={`${queue.items.length} videos en cola`}>{String(queue.items.length).padStart(2, "0")}</span>
+            </div>
+
+            {!queueReady ? (
+              <div className="queue-empty" role="status">La cola no está disponible hasta que se pueda leer de forma segura.</div>
+            ) : queue.items.length === 0 ? (
+              <div className="queue-empty">
+                <strong>La cola está vacía</strong>
+                <span>Agrega videos desde la biblioteca para definir el orden de trabajo.</span>
+              </div>
+            ) : (
+              <ol className="queue-list" aria-label="Orden de la cola de publicación">
+                {queue.items.map((queuedItem, index) => {
+                  const media = queuedItem.media;
+                  const fileState = !media || !media.available
+                    ? { label: "No disponible", className: "missing" }
+                    : media.changedSinceAdded
+                      ? { label: "Archivo modificado", className: "changed" }
+                      : { label: "Disponible", className: "available" };
+                  const name = media?.name ?? "Video no encontrado en la biblioteca";
+
+                  return (
+                    <li className="queue-row" key={queuedItem.videoId}>
+                      <span className="queue-position">{String(index + 1).padStart(2, "0")}</span>
+                      <div className="queue-media-info">
+                        <strong title={name}>{name}</strong>
+                        <span className={`file-state ${fileState.className}`}><span className="state-dot" />{fileState.label}</span>
+                      </div>
+                      <div className="queue-controls" aria-label={`Controles para ${name}`}>
+                        <button
+                          className="queue-order-button"
+                          type="button"
+                          onClick={() => void handleMoveInQueue(queuedItem.videoId, -1)}
+                          disabled={busy || index === 0}
+                          aria-label={`Mover ${name} arriba`}
+                          title="Mover arriba"
+                        >↑</button>
+                        <button
+                          className="queue-order-button"
+                          type="button"
+                          onClick={() => void handleMoveInQueue(queuedItem.videoId, 1)}
+                          disabled={busy || index === queue.items.length - 1}
+                          aria-label={`Mover ${name} abajo`}
+                          title="Mover abajo"
+                        >↓</button>
+                        <button
+                          className="remove-button queue-remove-button"
+                          type="button"
+                          onClick={() => void handleRemoveFromQueue(queuedItem.videoId)}
+                          disabled={busy}
+                          aria-label={`Quitar ${name} de la cola`}
+                          title="Quitar de la cola; conservar en la biblioteca"
+                        >Quitar</button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
+            <div className="privacy-note queue-privacy-note">
+              <span className="privacy-indicator" aria-hidden="true" />
+              La cola local solo guarda el ID y el orden. Quitar un video de la cola no lo elimina de la biblioteca ni de tu PC.
             </div>
           </section>
 
