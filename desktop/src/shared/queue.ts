@@ -15,6 +15,8 @@ export interface PublishingQueueView {
   items: PublishingQueueItemView[];
 }
 
+export type QueueSortKey = "name" | "modified" | "size";
+
 export const MAX_PUBLISHING_QUEUE_ITEMS = 90;
 
 export interface FolderQueueImportSummary {

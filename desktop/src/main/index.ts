@@ -14,6 +14,7 @@ import type {
   FolderQueueImportResult,
   PublishingQueueItemView,
   PublishingQueueView,
+  QueueSortKey,
   StoredPublishingQueueItem,
 } from "../shared/queue";
 import { MAX_PUBLISHING_QUEUE_ITEMS } from "../shared/queue";
@@ -434,6 +435,38 @@ async function moveQueuedVideo(videoId: unknown, direction: unknown): Promise<Pu
   return getPublishingQueue();
 }
 
+async function sortQueuedVideos(sortKey: unknown): Promise<PublishingQueueView> {
+  if (sortKey !== "name" && sortKey !== "modified" && sortKey !== "size") {
+    throw new Error("El criterio de orden solicitado no es válido.");
+  }
+
+  const [queue, library] = await Promise.all([readStoredQueue(), readStoredLibrary()]);
+  const mediaById = new Map(library.map((item) => [item.id, item]));
+  const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+  const sorted = [...queue.items].sort((left, right) => {
+    const leftMedia = mediaById.get(left.videoId);
+    const rightMedia = mediaById.get(right.videoId);
+    let primary = 0;
+
+    if (sortKey === "name") {
+      primary = collator.compare(leftMedia?.name ?? "", rightMedia?.name ?? "");
+    } else if (sortKey === "modified") {
+      primary = (rightMedia?.lastModifiedMs ?? 0) - (leftMedia?.lastModifiedMs ?? 0);
+    } else {
+      primary = (rightMedia?.sizeBytes ?? 0) - (leftMedia?.sizeBytes ?? 0);
+    }
+
+    if (primary !== 0) return primary;
+    const nameOrder = collator.compare(leftMedia?.name ?? "", rightMedia?.name ?? "");
+    return nameOrder || left.videoId.localeCompare(right.videoId);
+  });
+
+  if (sorted.some((item, index) => item.videoId !== queue.items[index]?.videoId)) {
+    await writeStoredQueue(sorted);
+  }
+  return getPublishingQueue();
+}
+
 function isExpectedRendererLocation(candidateUrl: string): boolean {
   try {
     const candidate = new URL(candidateUrl);
@@ -500,6 +533,11 @@ ipcMain.handle("queue:remove-video", async (event, videoId: unknown) => {
 ipcMain.handle("queue:move-video", async (event, videoId: unknown, direction: unknown) => {
   assertTrustedRenderer(event);
   return withSerializedMutation(() => moveQueuedVideo(videoId, direction));
+});
+
+ipcMain.handle("queue:sort", async (event, sortKey: unknown) => {
+  assertTrustedRenderer(event);
+  return withSerializedMutation(() => sortQueuedVideos(sortKey));
 });
 
 function createMainWindow(): void {

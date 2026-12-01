@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { MediaLibraryItem } from "../shared/media";
-import type { FolderQueueImportResult, PublishingQueueView } from "../shared/queue";
+import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../shared/queue";
 
 const runtimeInfo = Object.freeze({
   electron: process.versions.electron ?? "desconocido",
@@ -22,4 +22,6 @@ contextBridge.exposeInMainWorld("flashCreator", {
     ipcRenderer.invoke("queue:remove-video", videoId) as Promise<PublishingQueueView>,
   moveQueuedVideo: (videoId: string, direction: -1 | 1) =>
     ipcRenderer.invoke("queue:move-video", videoId, direction) as Promise<PublishingQueueView>,
+  sortPublishingQueue: (sortKey: QueueSortKey) =>
+    ipcRenderer.invoke("queue:sort", sortKey) as Promise<PublishingQueueView>,
 });

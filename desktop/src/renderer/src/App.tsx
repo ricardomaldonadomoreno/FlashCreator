@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
-import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView } from "../../shared/queue";
+import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView, type QueueSortKey } from "../../shared/queue";
 
 type AppSection = "home" | "publisher" | "video-creator";
 
@@ -46,10 +46,108 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Ocurrió un error al acceder a los datos locales.";
 }
 
+function sourceFolderPath(filePath: string): string {
+  const separator = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
+  return separator > 0 ? filePath.slice(0, separator) : filePath.slice(0, 1) || filePath;
+}
+
+function sourceFolderName(folderPath: string): string {
+  return folderPath.split(/[\\/]/).filter(Boolean).at(-1) ?? folderPath;
+}
+
+interface LibraryFolderGroupProps {
+  folderPath: string;
+  items: MediaLibraryItem[];
+  queueIds: Set<string>;
+  isOpen: boolean;
+  disabled: boolean;
+  queueFull: boolean;
+  onToggle: () => void;
+  onAddToQueue: (videoId: string) => void;
+  onRemove: (videoId: string) => void;
+}
+
+function LibraryFolderGroup({
+  folderPath,
+  items,
+  queueIds,
+  isOpen,
+  disabled,
+  queueFull,
+  onToggle,
+  onAddToQueue,
+  onRemove,
+}: LibraryFolderGroupProps) {
+  const queuedCount = items.filter((item) => queueIds.has(item.id)).length;
+
+  return (
+    <li className="library-folder-group">
+      <button className="library-folder-button" type="button" onClick={onToggle} aria-expanded={isOpen} title={folderPath}>
+        <span className="folder-symbol" aria-hidden="true">▰</span>
+        <span className="folder-labels">
+          <strong>{sourceFolderName(folderPath)}</strong>
+          <span title={folderPath}>{folderPath}</span>
+        </span>
+        <span className="folder-summary">{items.length} {items.length === 1 ? "video" : "videos"}</span>
+        <span className="folder-queued">{queuedCount} en cola</span>
+        <span className={`folder-chevron${isOpen ? " is-open" : ""}`} aria-hidden="true">⌄</span>
+      </button>
+
+      {isOpen && (
+        <ul className="media-list folder-media-list" aria-label={`Videos en ${folderPath}`}>
+          {items.map((item) => {
+            const isQueued = queueIds.has(item.id);
+            const fileState = !item.available
+              ? { label: "No encontrado", className: "missing" }
+              : item.changedSinceAdded
+                ? { label: "Archivo modificado", className: "changed" }
+                : { label: "Disponible", className: "available" };
+
+            return (
+              <li className="media-row" key={item.id}>
+                <span className="file-type" aria-label={item.extension.slice(1).toUpperCase()}>
+                  {item.extension.slice(1).toUpperCase()}
+                </span>
+                <div className="media-info">
+                  <strong title={item.name}>{item.name}</strong>
+                  <span>{formatFileSize(item.sizeBytes)} <span className="separator">·</span> Modificado {new Date(item.lastModifiedAt).toLocaleDateString()}</span>
+                </div>
+                <span className={`file-state ${fileState.className}`}><span className="state-dot" />{fileState.label}</span>
+                <button
+                  className={`queue-add-button${isQueued ? " is-queued" : ""}`}
+                  type="button"
+                  onClick={() => onAddToQueue(item.id)}
+                  disabled={disabled || !item.available || isQueued || queueFull}
+                  aria-label={isQueued ? `${item.name} ya está en la cola` : `Agregar ${item.name} a la cola`}
+                  title={!item.available ? "El archivo original no está disponible" : isQueued ? "Este video ya está en la cola" : queueFull ? `La cola llegó al límite de ${MAX_PUBLISHING_QUEUE_ITEMS} videos` : "Agregar al final de la cola local"}
+                >
+                  {isQueued ? "En cola" : "Agregar a cola"}
+                </button>
+                <button
+                  className="remove-button"
+                  type="button"
+                  onClick={() => onRemove(item.id)}
+                  disabled={disabled || isQueued}
+                  aria-label={`Quitar ${item.name} de la biblioteca`}
+                  title={isQueued ? "Primero quita este video de la cola" : "Quitar de la biblioteca; no elimina el archivo original"}
+                >
+                  Quitar
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export function App() {
   const [activeSection, setActiveSection] = useState<AppSection>("home");
   const [items, setItems] = useState<MediaLibraryItem[]>([]);
   const [queue, setQueue] = useState<PublishingQueueView>(EMPTY_QUEUE);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
+  const [queueSortKey, setQueueSortKey] = useState<QueueSortKey | null>(null);
   const [queueReady, setQueueReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -103,6 +201,7 @@ export function App() {
       const updated = await window.flashCreator.selectMediaFiles();
       const addedCount = Math.max(0, updated.length - items.length);
       setItems(updated);
+      if (addedCount > 0) setQueueSortKey(null);
       setNotice(addedCount > 0
         ? `Se agregaron ${addedCount} ${addedCount === 1 ? "video" : "videos"} a tu biblioteca local.`
         : "No se agregaron archivos nuevos. Puedes seleccionar MP4 o MOV que aún no estén en la biblioteca.");
@@ -121,6 +220,7 @@ export function App() {
       const result = await window.flashCreator.selectFolderAndQueue();
       setItems(result.library);
       setQueue(result.queue);
+      if (result.summary.addedToQueue > 0) setQueueSortKey(null);
       setQueueReady(true);
 
       if (result.canceled) {
@@ -174,6 +274,7 @@ export function App() {
     setNotice(null);
     try {
       setQueue(await window.flashCreator.addVideoToQueue(videoId));
+      setQueueSortKey(null);
       setQueueReady(true);
       setNotice("Video agregado al final de la cola local.");
     } catch (reason) {
@@ -189,6 +290,7 @@ export function App() {
     setNotice(null);
     try {
       setQueue(await window.flashCreator.removeVideoFromQueue(videoId));
+      setQueueSortKey(null);
       setQueueReady(true);
       setNotice("Video quitado de la cola. Sigue en tu biblioteca local.");
     } catch (reason) {
@@ -204,6 +306,7 @@ export function App() {
     setNotice(null);
     try {
       setQueue(await window.flashCreator.moveQueuedVideo(videoId, direction));
+      setQueueSortKey(null);
       setQueueReady(true);
       setNotice("Orden de la cola actualizado.");
     } catch (reason) {
@@ -213,6 +316,42 @@ export function App() {
     }
   }
 
+  async function handleSortQueue(sortKey: QueueSortKey): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setQueue(await window.flashCreator.sortPublishingQueue(sortKey));
+      setQueueSortKey(sortKey);
+      setQueueReady(true);
+      const labels: Record<QueueSortKey, string> = {
+        name: "nombre (A–Z)",
+        modified: "fecha de modificación (más recientes primero)",
+        size: "tamaño (mayores primero)",
+      };
+      setNotice(`Cola ordenada por ${labels[sortKey]}. Este orden se guardó localmente.`);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleQueueReady(): void {
+    setError(null);
+    setNotice(null);
+    if (queue.items.length === 0) {
+      setError("Agrega al menos un video antes de marcar la cola como lista.");
+      return;
+    }
+    const unavailableCount = queue.items.filter((item) => !item.media?.available).length;
+    if (unavailableCount > 0) {
+      setError(`${unavailableCount} ${unavailableCount === 1 ? "video no está disponible" : "videos no están disponibles"}. Revisa o quita esos archivos antes de continuar.`);
+      return;
+    }
+    setNotice("Cola lista. La configuración de agenda será el siguiente paso; todavía no está implementada en esta versión.");
+  }
+
   const runtime = window.flashCreator.getRuntimeInfo();
   const sectionName = activeSection === "publisher"
     ? "Agente publicador de TikTok"
@@ -220,6 +359,14 @@ export function App() {
       ? "Creador de videos"
       : "Inicio";
   const queuedVideoIds = new Set(queue.items.map((item) => item.videoId));
+  const libraryGroups = new Map<string, MediaLibraryItem[]>();
+  for (const item of items) {
+    const folder = sourceFolderPath(item.path);
+    const group = libraryGroups.get(folder) ?? [];
+    group.push(item);
+    libraryGroups.set(folder, group);
+  }
+  const sortedLibraryGroups = [...libraryGroups.entries()].sort(([left], [right]) => left.localeCompare(right, "es", { numeric: true, sensitivity: "base" }));
 
   return (
     <main className="workspace">
@@ -316,50 +463,26 @@ export function App() {
                 <span>Selecciona una carpeta para agregar sus videos MP4 o MOV directamente a biblioteca y cola.</span>
               </div>
             ) : (
-              <ul className="media-list" aria-label="Videos de la biblioteca local">
-                {items.map((item) => {
-                  const isQueued = queuedVideoIds.has(item.id);
-                  const fileState = !item.available
-                    ? { label: "No encontrado", className: "missing" }
-                    : item.changedSinceAdded
-                      ? { label: "Archivo modificado", className: "changed" }
-                      : { label: "Disponible", className: "available" };
-
-                  return (
-                    <li className="media-row" key={item.id}>
-                      <span className="file-type" aria-label={item.extension.slice(1).toUpperCase()}>
-                        {item.extension.slice(1).toUpperCase()}
-                      </span>
-                      <div className="media-info">
-                        <strong title={item.name}>{item.name}</strong>
-                        <span>{formatFileSize(item.sizeBytes)} <span className="separator">·</span> Modificado {new Date(item.lastModifiedAt).toLocaleDateString()}</span>
-                      </div>
-                      <span className={`file-state ${fileState.className}`}>
-                        <span className="state-dot" />{fileState.label}
-                      </span>
-                      <button
-                        className={`queue-add-button${isQueued ? " is-queued" : ""}`}
-                        type="button"
-                        onClick={() => void handleAddToQueue(item.id)}
-                        disabled={busy || loading || !queueReady || !item.available || isQueued || queue.items.length >= MAX_PUBLISHING_QUEUE_ITEMS}
-                        aria-label={isQueued ? `${item.name} ya está en la cola` : `Agregar ${item.name} a la cola`}
-                        title={!item.available ? "El archivo original no está disponible" : isQueued ? "Este video ya está en la cola" : queue.items.length >= MAX_PUBLISHING_QUEUE_ITEMS ? `La cola llegó al límite de ${MAX_PUBLISHING_QUEUE_ITEMS} videos` : "Agregar al final de la cola local"}
-                      >
-                        {isQueued ? "En cola" : "Agregar a cola"}
-                      </button>
-                      <button
-                        className="remove-button"
-                        type="button"
-                        onClick={() => void handleRemoveLibraryVideo(item.id)}
-                        disabled={busy || !queueReady || isQueued}
-                        aria-label={`Quitar ${item.name} de la biblioteca`}
-                        title={isQueued ? "Primero quita este video de la cola" : "Quitar de la biblioteca; no elimina el archivo original"}
-                      >
-                        Quitar
-                      </button>
-                    </li>
-                  );
-                })}
+              <ul className="library-folder-list" aria-label="Carpetas de origen de la biblioteca local">
+                {sortedLibraryGroups.map(([folderPath, folderItems]) => (
+                  <LibraryFolderGroup
+                    key={folderPath}
+                    folderPath={folderPath}
+                    items={folderItems}
+                    queueIds={queuedVideoIds}
+                    isOpen={expandedFolders.has(folderPath)}
+                    disabled={busy || loading || !queueReady}
+                    queueFull={queue.items.length >= MAX_PUBLISHING_QUEUE_ITEMS}
+                    onToggle={() => setExpandedFolders((current) => {
+                      const next = new Set(current);
+                      if (next.has(folderPath)) next.delete(folderPath);
+                      else next.add(folderPath);
+                      return next;
+                    })}
+                    onAddToQueue={(videoId) => void handleAddToQueue(videoId)}
+                    onRemove={(videoId) => void handleRemoveLibraryVideo(videoId)}
+                  />
+                ))}
               </ul>
             )}
 
@@ -373,7 +496,13 @@ export function App() {
             <div className="queue-header">
               <div>
                 <h2 id="queue-title">Cola de publicación</h2>
-                <p>{queue.items.length}/{MAX_PUBLISHING_QUEUE_ITEMS} videos · orden local</p>
+                <p>{queue.items.length}/{MAX_PUBLISHING_QUEUE_ITEMS} videos · {queueSortKey ? "orden automático" : "orden actual"}</p>
+              </div>
+              <div className="queue-sort-controls" role="group" aria-label="Ordenar la cola">
+                <span>Ordenar:</span>
+                <button type="button" onClick={() => void handleSortQueue("name")} disabled={busy || queue.items.length < 2} aria-pressed={queueSortKey === "name"} title="Orden alfabético A–Z">Nombre</button>
+                <button type="button" onClick={() => void handleSortQueue("modified")} disabled={busy || queue.items.length < 2} aria-pressed={queueSortKey === "modified"} title="Más recientemente modificados primero">Fecha</button>
+                <button type="button" onClick={() => void handleSortQueue("size")} disabled={busy || queue.items.length < 2} aria-pressed={queueSortKey === "size"} title="Archivos más grandes primero">Tamaño</button>
               </div>
               <span className="queue-count" aria-label={`${queue.items.length} de ${MAX_PUBLISHING_QUEUE_ITEMS} videos en cola`}>{queue.items.length}/{MAX_PUBLISHING_QUEUE_ITEMS}</span>
             </div>
@@ -434,6 +563,13 @@ export function App() {
                 })}
               </ol>
             )}
+
+            <div className="queue-finish-row">
+              <span>Cuando revises el orden, marca la cola como lista para continuar.</span>
+              <button className="queue-finish-button" type="button" onClick={handleQueueReady} disabled={!queueReady || busy || queue.items.length === 0}>
+                Listo <span aria-hidden="true">→</span>
+              </button>
+            </div>
 
             <div className="privacy-note queue-privacy-note">
               <span className="privacy-indicator" aria-hidden="true" />
