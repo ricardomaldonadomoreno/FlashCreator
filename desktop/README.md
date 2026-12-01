@@ -11,6 +11,8 @@ pnpm install --filter flashcreator-desktop
 pnpm --filter flashcreator-desktop dev
 ```
 
+El comando `dev` prepara automáticamente el binario de Electron si aún no está descargado. El primer inicio requiere conexión a Internet y puede tardar mientras baja el runtime; no hace falta cambiar la política de PowerShell ni habilitar scripts globales de instalación.
+
 Para comprobar la compilación y los tipos:
 
 ```bash
