@@ -18,11 +18,28 @@ import type {
   StoredPublishingQueueItem,
 } from "../shared/queue";
 import { MAX_PUBLISHING_QUEUE_ITEMS } from "../shared/queue";
+import type {
+  PublishingScheduleSettings,
+  PublishingScheduleView,
+  StoredPublishingSchedule,
+} from "../shared/schedule";
+import {
+  generateSchedulePreview,
+  scheduleQueueSignature,
+  SCHEDULE_DOCUMENT_VERSION,
+  validateScheduleSettings,
+} from "../shared/schedule";
+import {
+  createPublishingScheduleView,
+  readPublishingScheduleFile,
+  writePublishingScheduleFile,
+} from "./schedule-store";
 
 const LIBRARY_VERSION = 1;
 const LIBRARY_FILENAME = "media-library.json";
 const QUEUE_VERSION = 1;
 const QUEUE_FILENAME = "publishing-queue.json";
+const SCHEDULE_FILENAME = "publishing-schedule.json";
 const SUPPORTED_EXTENSIONS = new Set<SupportedVideoExtension>([".mp4", ".mov"]);
 
 interface StoredPublishingQueue {
@@ -41,6 +58,10 @@ function libraryFilePath(): string {
 
 function queueFilePath(): string {
   return join(app.getPath("userData"), QUEUE_FILENAME);
+}
+
+function scheduleFilePath(): string {
+  return join(app.getPath("userData"), SCHEDULE_FILENAME);
 }
 
 function withSerializedMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -163,6 +184,36 @@ async function writeStoredQueue(items: StoredPublishingQueueItem[]): Promise<voi
     await unlink(temporary).catch(() => undefined);
     throw error;
   }
+}
+
+async function getPublishingSchedule(): Promise<PublishingScheduleView | null> {
+  const schedule = await readPublishingScheduleFile(scheduleFilePath());
+  if (!schedule) return null;
+
+  const queue = await readStoredQueue();
+  return createPublishingScheduleView(schedule, queue.items.map((item) => item.videoId));
+}
+
+async function recalculatePublishingSchedule(value: unknown): Promise<PublishingScheduleView> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("La configuración de la agenda no es válida.");
+  }
+  const settings = validateScheduleSettings(value as PublishingScheduleSettings);
+  const queue = await readStoredQueue();
+  if (queue.items.length === 0) {
+    throw new Error("Agrega al menos un video a la cola antes de calcular la agenda.");
+  }
+
+  const videoIds = queue.items.map((item) => item.videoId);
+  const storedSchedule: StoredPublishingSchedule = {
+    version: SCHEDULE_DOCUMENT_VERSION,
+    settings,
+    preview: generateSchedulePreview(videoIds, settings),
+    queueSignature: scheduleQueueSignature(videoIds),
+    calculatedAt: new Date().toISOString(),
+  };
+  await writePublishingScheduleFile(scheduleFilePath(), storedSchedule);
+  return (await getPublishingSchedule())!;
 }
 
 function pathKey(filePath: string): string {
@@ -518,6 +569,16 @@ ipcMain.handle("media:remove-video", async (event, videoId: unknown) => {
 ipcMain.handle("queue:get", async (event) => {
   assertTrustedRenderer(event);
   return getPublishingQueue();
+});
+
+ipcMain.handle("schedule:get", async (event) => {
+  assertTrustedRenderer(event);
+  return getPublishingSchedule();
+});
+
+ipcMain.handle("schedule:recalculate", async (event, settings: unknown) => {
+  assertTrustedRenderer(event);
+  return withSerializedMutation(() => recalculatePublishingSchedule(settings));
 });
 
 ipcMain.handle("queue:add-video", async (event, videoId: unknown) => {

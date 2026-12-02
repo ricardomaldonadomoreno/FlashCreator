@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
 import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView, type QueueSortKey } from "../../shared/queue";
+import { MAX_POSTS_PER_LOCAL_DAY, scheduleQueueSignature, type PublishingScheduleSettings, type PublishingScheduleView } from "../../shared/schedule";
 
 type AppSection = "home" | "publisher" | "video-creator";
 
@@ -9,6 +10,38 @@ const EMPTY_QUEUE: PublishingQueueView = {
   updatedAt: "",
   items: [],
 };
+
+const COMMON_TIME_ZONES = [
+  "UTC", "America/Anchorage", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York",
+  "America/Puerto_Rico", "America/Mexico_City", "America/Guatemala", "America/Costa_Rica", "America/Panama",
+  "America/Bogota", "America/Lima", "America/Caracas", "America/Guayaquil", "America/Santiago",
+  "America/Argentina/Buenos_Aires", "America/Sao_Paulo", "Europe/London", "Europe/Madrid", "Europe/Paris",
+  "Europe/Berlin", "Africa/Cairo", "Asia/Dubai", "Asia/Kolkata", "Asia/Bangkok", "Asia/Tokyo",
+  "Asia/Seoul", "Australia/Sydney", "Pacific/Auckland",
+];
+const AVAILABLE_TIME_ZONES = (Intl as typeof Intl & {
+  supportedValuesOf?: (key: "timeZone") => string[];
+}).supportedValuesOf?.("timeZone") ?? COMMON_TIME_ZONES;
+
+function defaultScheduleSettings(): PublishingScheduleSettings {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return {
+    startDate: `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`,
+    startTime: "09:00",
+    intervalHours: 8,
+    intervalMinutes: 0,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  };
+}
+
+function formatScheduledDate(isoDate: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("es", {
+    timeZone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(isoDate));
+}
 
 function FlashCreatorLogo() {
   return (
@@ -146,6 +179,10 @@ export function App() {
   const [activeSection, setActiveSection] = useState<AppSection>("home");
   const [items, setItems] = useState<MediaLibraryItem[]>([]);
   const [queue, setQueue] = useState<PublishingQueueView>(EMPTY_QUEUE);
+  const [schedule, setSchedule] = useState<PublishingScheduleView | null>(null);
+  const [scheduleSettings, setScheduleSettings] = useState<PublishingScheduleSettings>(defaultScheduleSettings);
+  const [scheduleConfigDirty, setScheduleConfigDirty] = useState(false);
+  const [schedulePanelOpen, setSchedulePanelOpen] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
   const [queueSortKey, setQueueSortKey] = useState<QueueSortKey | null>(null);
   const [queueReady, setQueueReady] = useState(false);
@@ -161,7 +198,8 @@ export function App() {
     void Promise.allSettled([
       window.flashCreator.getMediaLibrary(),
       window.flashCreator.getPublishingQueue(),
-    ]).then(([libraryResult, queueResult]) => {
+      window.flashCreator.getPublishingSchedule(),
+    ]).then(([libraryResult, queueResult, scheduleResult]) => {
       if (!active) return;
       if (libraryResult.status === "fulfilled") {
         setItems(libraryResult.value);
@@ -176,12 +214,28 @@ export function App() {
         setQueueReady(false);
         setError(errorMessage(queueResult.reason));
       }
+      if (scheduleResult.status === "fulfilled") {
+        setSchedule(scheduleResult.value);
+        setScheduleSettings(scheduleResult.value?.settings ?? defaultScheduleSettings());
+        setScheduleConfigDirty(false);
+      } else {
+        setSchedule(null);
+        setError(errorMessage(scheduleResult.reason));
+      }
     }).finally(() => {
       if (active) setLoading(false);
     });
 
     return () => { active = false; };
   }, [activeSection]);
+
+  useEffect(() => {
+    if (!schedule) return;
+    const currentSignature = scheduleQueueSignature(queue.items.map((item) => item.videoId));
+    const previewSignature = scheduleQueueSignature(schedule.preview.map((item) => item.videoId));
+    const isStale = schedule.queueSignature !== currentSignature || previewSignature !== currentSignature;
+    setSchedule((current) => current && current.isStale !== isStale ? { ...current, isStale } : current);
+  }, [queue.items, schedule]);
 
   function openSection(section: AppSection): void {
     setError(null);
@@ -337,6 +391,28 @@ export function App() {
     }
   }
 
+  function changeScheduleSettings(nextSettings: PublishingScheduleSettings): void {
+    setScheduleSettings(nextSettings);
+    setScheduleConfigDirty(true);
+  }
+
+  async function handleRecalculateSchedule(): Promise<void> {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await window.flashCreator.recalculatePublishingSchedule(scheduleSettings);
+      setSchedule(updated);
+      setScheduleSettings(updated.settings);
+      setScheduleConfigDirty(false);
+      setNotice(`Vista previa guardada localmente para ${updated.preview.length} videos.`);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handleQueueReady(): void {
     setError(null);
     setNotice(null);
@@ -349,7 +425,8 @@ export function App() {
       setError(`${unavailableCount} ${unavailableCount === 1 ? "video no está disponible" : "videos no están disponibles"}. Revisa o quita esos archivos antes de continuar.`);
       return;
     }
-    setNotice("Cola lista. La configuración de agenda será el siguiente paso; todavía no está implementada en esta versión.");
+    setSchedulePanelOpen(true);
+    setNotice("Cola lista. Configura el inicio y el intervalo; después recalcula para guardar la vista previa.");
   }
 
   const runtime = window.flashCreator.getRuntimeInfo();
@@ -367,6 +444,13 @@ export function App() {
     libraryGroups.set(folder, group);
   }
   const sortedLibraryGroups = [...libraryGroups.entries()].sort(([left], [right]) => left.localeCompare(right, "es", { numeric: true, sensitivity: "base" }));
+  const timeZones = [...new Set([scheduleSettings.timeZone, ...AVAILABLE_TIME_ZONES])].sort((left, right) => left.localeCompare(right));
+  const currentQueueSignature = scheduleQueueSignature(queue.items.map((item) => item.videoId));
+  const scheduleIsStale = scheduleConfigDirty || Boolean(schedule && (
+    schedule.isStale
+    || schedule.queueSignature !== currentQueueSignature
+    || scheduleQueueSignature(schedule.preview.map((item) => item.videoId)) !== currentQueueSignature
+  ));
 
   return (
     <main className="workspace">
@@ -565,7 +649,7 @@ export function App() {
             )}
 
             <div className="queue-finish-row">
-              <span>Cuando revises el orden, marca la cola como lista para continuar.</span>
+              <span>Cuando revises el orden, continúa a configurar las fechas y el intervalo.</span>
               <button className="queue-finish-button" type="button" onClick={handleQueueReady} disabled={!queueReady || busy || queue.items.length === 0}>
                 Listo <span aria-hidden="true">→</span>
               </button>
@@ -576,6 +660,94 @@ export function App() {
               La cola local solo guarda el ID y el orden. Quitar un video de la cola no lo elimina de la biblioteca ni de tu PC.
             </div>
           </section>
+
+          {schedulePanelOpen && (
+            <section className="schedule-card" aria-labelledby="schedule-title">
+              <div className="schedule-header">
+                <div>
+                  <p className="eyebrow">SIGUIENTE PASO · AGENDA LOCAL</p>
+                  <h2 id="schedule-title">Programa la fecha y el intervalo</h2>
+                  <p>Máximo {MAX_POSTS_PER_LOCAL_DAY} videos por día calendario en la zona horaria seleccionada.</p>
+                </div>
+                <button className="schedule-close-button" type="button" onClick={() => setSchedulePanelOpen(false)}>Cerrar</button>
+              </div>
+
+              <div className="schedule-form">
+                <label className="schedule-field">
+                  <span>Fecha inicial</span>
+                  <input
+                    type="date"
+                    value={scheduleSettings.startDate}
+                    onChange={(event) => changeScheduleSettings({ ...scheduleSettings, startDate: event.target.value })}
+                    disabled={busy}
+                  />
+                </label>
+                <label className="schedule-field">
+                  <span>Hora inicial</span>
+                  <input
+                    type="time"
+                    value={scheduleSettings.startTime}
+                    onChange={(event) => changeScheduleSettings({ ...scheduleSettings, startTime: event.target.value })}
+                    disabled={busy}
+                  />
+                </label>
+                <div className="schedule-field interval-field">
+                  <span>Intervalo entre videos</span>
+                  <div className="interval-inputs">
+                    <label><input type="number" min="0" max="720" step="1" value={scheduleSettings.intervalHours} onChange={(event) => changeScheduleSettings({ ...scheduleSettings, intervalHours: Number(event.target.value) })} disabled={busy} /><span>horas</span></label>
+                    <label><input type="number" min="0" max="59" step="1" value={scheduleSettings.intervalMinutes} onChange={(event) => changeScheduleSettings({ ...scheduleSettings, intervalMinutes: Number(event.target.value) })} disabled={busy} /><span>minutos</span></label>
+                  </div>
+                </div>
+                <label className="schedule-field timezone-field">
+                  <span>Zona horaria</span>
+                  <select value={scheduleSettings.timeZone} onChange={(event) => changeScheduleSettings({ ...scheduleSettings, timeZone: event.target.value })} disabled={busy}>
+                    {timeZones.map((timeZone) => <option key={timeZone} value={timeZone}>{timeZone.replaceAll("_", " ")}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              {scheduleIsStale && (
+                <div className="schedule-stale" role="status">
+                  La configuración o el orden de la cola cambió. La vista previa guardada está desactualizada; recalcula antes de continuar.
+                </div>
+              )}
+
+              <div className="schedule-actions">
+                <span>Se guardan localmente la configuración, la zona horaria y cada fecha calculada.</span>
+                <button className="primary-button" type="button" onClick={() => void handleRecalculateSchedule()} disabled={busy || queue.items.length === 0}>
+                  {busy ? "Calculando…" : "Guardar y recalcular vista previa"}
+                </button>
+              </div>
+
+              {!schedule || schedule.preview.length === 0 ? (
+                <div className="schedule-empty">Todavía no hay una vista previa calculada.</div>
+              ) : (
+                <>
+                  <div className="preview-heading">
+                    <h3>Vista previa {scheduleIsStale ? "(desactualizada)" : "guardada"}</h3>
+                    <span>{schedule.preview.length} videos · calculada {formatScheduledDate(schedule.calculatedAt, schedule.settings.timeZone)}</span>
+                  </div>
+                  <ol className="schedule-preview-list" aria-label="Fechas y horas previstas por video">
+                    {schedule.preview.map((entry, index) => {
+                      const queued = queue.items.find((item) => item.videoId === entry.videoId);
+                      return (
+                        <li key={entry.videoId}>
+                          <span className="preview-position">{String(index + 1).padStart(2, "0")}</span>
+                          <strong title={queued?.media?.name ?? entry.videoId}>{queued?.media?.name ?? "Video no encontrado en la cola"}</strong>
+                          <time dateTime={entry.scheduledAt}>{formatScheduledDate(entry.scheduledAt, schedule.settings.timeZone)}</time>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </>
+              )}
+
+              <div className="privacy-note">
+                <span className="privacy-indicator" aria-hidden="true" />
+                Esta etapa prepara y guarda horarios en este equipo; todavía no publica videos en TikTok.
+              </div>
+            </section>
+          )}
 
           <footer className="runtime-card" aria-label="Versiones del runtime">
             <span>Entorno local</span>
