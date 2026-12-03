@@ -9,6 +9,7 @@ import {
   ipcMain,
   type IpcMainInvokeEvent,
 } from "electron";
+import { chromium, type BrowserContext } from "playwright-core";
 import type { MediaLibraryItem, StoredMediaItem, SupportedVideoExtension } from "../shared/media";
 import type {
   FolderQueueImportResult,
@@ -52,6 +53,8 @@ const QUEUE_VERSION = 1;
 const QUEUE_FILENAME = "publishing-queue.json";
 const SCHEDULE_FILENAME = "publishing-schedule.json";
 const RUN_FILENAME = "publishing-run.json";
+const PUBLISHER_BROWSER_URL = "https://www.tiktok.com/tiktokstudio/upload?from=webapp&tab=video";
+const PUBLISHER_BROWSER_PROFILE = "tiktok-studio-browser-profile";
 const SUPPORTED_EXTENSIONS = new Set<SupportedVideoExtension>([".mp4", ".mov"]);
 
 interface StoredPublishingQueue {
@@ -63,6 +66,94 @@ interface StoredPublishingQueue {
 let mainWindow: BrowserWindow | null = null;
 let expectedRendererUrl = "";
 let mutationTail: Promise<void> = Promise.resolve();
+let publisherBrowserContext: BrowserContext | null = null;
+let publisherBrowserLaunch: Promise<void> | null = null;
+let closingForApplicationQuit = false;
+
+function isPublisherBrowserOpen(): boolean {
+  return Boolean(publisherBrowserContext?.pages().some((page) => !page.isClosed()));
+}
+
+function publishBrowserState(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("publisher-browser:state", isPublisherBrowserOpen());
+  }
+}
+
+async function closePublisherBrowser(): Promise<void> {
+  const context = publisherBrowserContext;
+  if (!context) return;
+
+  try {
+    await context.close();
+  } finally {
+    if (publisherBrowserContext === context) publisherBrowserContext = null;
+    publishBrowserState();
+  }
+}
+
+async function openPublisherBrowser(): Promise<void> {
+  if (publisherBrowserContext && isPublisherBrowserOpen()) {
+    const page = publisherBrowserContext.pages().find((candidate) => !candidate.isClosed());
+    await page?.bringToFront();
+    return;
+  }
+  if (publisherBrowserLaunch) return publisherBrowserLaunch;
+
+  publisherBrowserLaunch = (async () => {
+    if (publisherBrowserContext) await closePublisherBrowser();
+
+    const profilePath = join(app.getPath("userData"), PUBLISHER_BROWSER_PROFILE);
+    await mkdir(profilePath, { recursive: true });
+
+    const launchErrors: string[] = [];
+    let context: BrowserContext | null = null;
+    for (const channel of ["chrome", "msedge"] as const) {
+      try {
+        context = await chromium.launchPersistentContext(profilePath, {
+          channel,
+          headless: false,
+          viewport: null,
+        });
+        break;
+      } catch (error) {
+        launchErrors.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    if (!context) {
+      const missingBrowser = launchErrors.every((message) => /not found|doesn't exist|could not find/i.test(message));
+      if (missingBrowser) {
+        throw new Error("Para abrir el navegador de Flash Creator, instala Google Chrome o Microsoft Edge en este equipo.");
+      }
+      throw new Error("No se pudo abrir el perfil del navegador. Cierra otras ventanas de Flash Creator y vuelve a intentarlo.");
+    }
+
+    publisherBrowserContext = context;
+    context.once("close", () => {
+      if (publisherBrowserContext === context) publisherBrowserContext = null;
+      publishBrowserState();
+    });
+    publishBrowserState();
+
+    const pages = context.pages();
+    const studioPage = pages.find((page) => page.url().startsWith("https://www.tiktok.com/tiktokstudio"));
+    const page = studioPage ?? pages.find((candidate) => candidate.url() === "about:blank") ?? await context.newPage();
+    if (!studioPage) {
+      try {
+        await page.goto(PUBLISHER_BROWSER_URL, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(`El navegador quedó abierto, pero TikTok Studio no terminó de cargar. Revisa la conexión e inténtalo de nuevo. (${detail})`);
+      }
+    }
+    await page.bringToFront();
+  })().finally(() => {
+    publisherBrowserLaunch = null;
+  });
+
+  return publisherBrowserLaunch;
+}
 
 function libraryFilePath(): string {
   return join(app.getPath("userData"), LIBRARY_FILENAME);
@@ -643,6 +734,21 @@ function assertTrustedRenderer(event: IpcMainInvokeEvent): void {
   }
 }
 
+ipcMain.handle("publisher-browser:get-status", (event) => {
+  assertTrustedRenderer(event);
+  return isPublisherBrowserOpen();
+});
+
+ipcMain.handle("publisher-browser:open", async (event) => {
+  assertTrustedRenderer(event);
+  await openPublisherBrowser();
+});
+
+ipcMain.handle("publisher-browser:close", async (event) => {
+  assertTrustedRenderer(event);
+  await closePublisherBrowser();
+});
+
 ipcMain.handle("media:get-library", async (event) => {
   assertTrustedRenderer(event);
   return getLibrary();
@@ -761,4 +867,17 @@ void app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", (event) => {
+  if (closingForApplicationQuit) return;
+  if (!publisherBrowserContext && !publisherBrowserLaunch) return;
+
+  event.preventDefault();
+  closingForApplicationQuit = true;
+  void (async () => {
+    await publisherBrowserLaunch?.catch(() => undefined);
+    await closePublisherBrowser().catch(() => undefined);
+    app.quit();
+  })();
 });

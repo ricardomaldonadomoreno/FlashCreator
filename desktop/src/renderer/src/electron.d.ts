@@ -13,6 +13,10 @@ declare global {
         chromium: string;
         node: string;
       };
+      getPublisherBrowserStatus: () => Promise<boolean>;
+      openPublisherBrowser: () => Promise<void>;
+      closePublisherBrowser: () => Promise<void>;
+      onPublisherBrowserStateChanged: (callback: (isOpen: boolean) => void) => () => void;
       getMediaLibrary: () => Promise<MediaLibraryItem[]>;
       selectMediaFiles: () => Promise<MediaLibraryItem[]>;
       selectFolderAndQueue: () => Promise<FolderQueueImportResult>;

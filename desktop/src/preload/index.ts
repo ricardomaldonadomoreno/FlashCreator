@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { MediaLibraryItem } from "../shared/media";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../shared/queue";
 import type { PublishingRunItemStatus, PublishingRunView } from "../shared/publishing-run";
@@ -12,6 +12,14 @@ const runtimeInfo = Object.freeze({
 
 contextBridge.exposeInMainWorld("flashCreator", {
   getRuntimeInfo: () => ({ ...runtimeInfo }),
+  getPublisherBrowserStatus: () => ipcRenderer.invoke("publisher-browser:get-status") as Promise<boolean>,
+  openPublisherBrowser: () => ipcRenderer.invoke("publisher-browser:open") as Promise<void>,
+  closePublisherBrowser: () => ipcRenderer.invoke("publisher-browser:close") as Promise<void>,
+  onPublisherBrowserStateChanged: (callback: (isOpen: boolean) => void) => {
+    const listener = (_event: IpcRendererEvent, isOpen: boolean) => callback(isOpen);
+    ipcRenderer.on("publisher-browser:state", listener);
+    return () => ipcRenderer.removeListener("publisher-browser:state", listener);
+  },
   getMediaLibrary: () => ipcRenderer.invoke("media:get-library") as Promise<MediaLibraryItem[]>,
   selectMediaFiles: () => ipcRenderer.invoke("media:select-videos") as Promise<MediaLibraryItem[]>,
   selectFolderAndQueue: () => ipcRenderer.invoke("queue:select-folder") as Promise<FolderQueueImportResult>,
