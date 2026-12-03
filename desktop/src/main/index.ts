@@ -19,6 +19,10 @@ import type {
 } from "../shared/queue";
 import { MAX_PUBLISHING_QUEUE_ITEMS } from "../shared/queue";
 import type {
+  PublishingRunItemStatus,
+  PublishingRunView,
+} from "../shared/publishing-run";
+import type {
   PublishingScheduleSettings,
   PublishingScheduleView,
   StoredPublishingSchedule,
@@ -34,12 +38,20 @@ import {
   readPublishingScheduleFile,
   writePublishingScheduleFile,
 } from "./schedule-store";
+import {
+  createInitialPublishingRun,
+  createPublishingRunView,
+  readPublishingRunFile,
+  transitionPublishingRunItem,
+  writePublishingRunFile,
+} from "./publishing-run-store";
 
 const LIBRARY_VERSION = 1;
 const LIBRARY_FILENAME = "media-library.json";
 const QUEUE_VERSION = 1;
 const QUEUE_FILENAME = "publishing-queue.json";
 const SCHEDULE_FILENAME = "publishing-schedule.json";
+const RUN_FILENAME = "publishing-run.json";
 const SUPPORTED_EXTENSIONS = new Set<SupportedVideoExtension>([".mp4", ".mov"]);
 
 interface StoredPublishingQueue {
@@ -62,6 +74,10 @@ function queueFilePath(): string {
 
 function scheduleFilePath(): string {
   return join(app.getPath("userData"), SCHEDULE_FILENAME);
+}
+
+function publishingRunFilePath(): string {
+  return join(app.getPath("userData"), RUN_FILENAME);
 }
 
 function withSerializedMutation<T>(operation: () => Promise<T>): Promise<T> {
@@ -214,6 +230,87 @@ async function recalculatePublishingSchedule(value: unknown): Promise<Publishing
   };
   await writePublishingScheduleFile(scheduleFilePath(), storedSchedule);
   return (await getPublishingSchedule())!;
+}
+
+async function getPublishingRun(): Promise<PublishingRunView | null> {
+  const run = await readPublishingRunFile(publishingRunFilePath());
+  if (!run) return null;
+  const [queue, schedule] = await Promise.all([
+    readStoredQueue(),
+    readPublishingScheduleFile(scheduleFilePath()),
+  ]);
+  return createPublishingRunView(run, queue.items.map((item) => item.videoId), schedule);
+}
+
+async function preparePublishingRun(resetValue: unknown): Promise<PublishingRunView> {
+  if (typeof resetValue !== "boolean") throw new Error("La opción para reiniciar el progreso no es válida.");
+  const [queue, schedule] = await Promise.all([
+    readStoredQueue(),
+    readPublishingScheduleFile(scheduleFilePath()),
+  ]);
+  if (queue.items.length === 0) throw new Error("Agrega videos a la cola antes de preparar el flujo.");
+  if (!schedule) throw new Error("Guarda primero una vista previa de agenda antes de preparar el flujo.");
+
+  const queueIds = queue.items.map((item) => item.videoId);
+  const scheduleView = createPublishingScheduleView(schedule, queueIds);
+  if (scheduleView.isStale) {
+    throw new Error("La agenda guardada no coincide con el orden actual de la cola. Recalcula la vista previa antes de preparar el flujo.");
+  }
+  if (schedule.preview.length !== queueIds.length) {
+    throw new Error("La vista previa no contiene todos los videos de la cola. Recalcula la agenda.");
+  }
+
+  const queueView = await getPublishingQueue();
+  const unavailable = queueView.items.filter((item) => !item.media?.available);
+  if (unavailable.length > 0) {
+    throw new Error(`${unavailable.length} videos no están disponibles. Corrige la cola antes de preparar el flujo.`);
+  }
+
+  const currentRun = await readPublishingRunFile(publishingRunFilePath());
+  if (currentRun && !resetValue) {
+    const currentView = createPublishingRunView(currentRun, queueIds, schedule);
+    if (currentView.isStale) {
+      throw new Error("Hay progreso guardado para otra cola o agenda. Usa la opción de reinicio explícito para preparar el plan actual.");
+    }
+    return currentView;
+  }
+
+  const run = createInitialPublishingRun(queueIds, schedule);
+  await writePublishingRunFile(publishingRunFilePath(), run);
+  return createPublishingRunView(run, queueIds, schedule);
+}
+
+async function updatePublishingRunItem(
+  videoIdValue: unknown,
+  statusValue: unknown,
+  errorValue: unknown,
+): Promise<PublishingRunView> {
+  const videoId = requireVideoId(videoIdValue);
+  const statuses: PublishingRunItemStatus[] = ["pending", "in-progress", "completed", "error"];
+  if (typeof statusValue !== "string" || !statuses.includes(statusValue as PublishingRunItemStatus)) {
+    throw new Error("El estado del video no es válido.");
+  }
+  if (errorValue !== undefined && (typeof errorValue !== "string" || errorValue.length > 2000)) {
+    throw new Error("El detalle del error debe ser texto de hasta 2000 caracteres.");
+  }
+  const status = statusValue as PublishingRunItemStatus;
+  if (status === "error" && (typeof errorValue !== "string" || errorValue.trim().length === 0)) {
+    throw new Error("Incluye un motivo breve cuando marques un video con error.");
+  }
+
+  const [run, queue, schedule] = await Promise.all([
+    readPublishingRunFile(publishingRunFilePath()),
+    readStoredQueue(),
+    readPublishingScheduleFile(scheduleFilePath()),
+  ]);
+  if (!run) throw new Error("Prepara primero el flujo local de la cola.");
+  const queueIds = queue.items.map((item) => item.videoId);
+  const view = createPublishingRunView(run, queueIds, schedule);
+  if (view.isStale) throw new Error("El progreso guardado está desactualizado. Revisa la cola y la agenda antes de cambiar estados.");
+
+  const updatedRun = transitionPublishingRunItem(run, videoId, status, errorValue as string | undefined);
+  await writePublishingRunFile(publishingRunFilePath(), updatedRun);
+  return createPublishingRunView(updatedRun, queueIds, schedule);
 }
 
 function pathKey(filePath: string): string {
@@ -579,6 +676,21 @@ ipcMain.handle("schedule:get", async (event) => {
 ipcMain.handle("schedule:recalculate", async (event, settings: unknown) => {
   assertTrustedRenderer(event);
   return withSerializedMutation(() => recalculatePublishingSchedule(settings));
+});
+
+ipcMain.handle("queue-run:get", async (event) => {
+  assertTrustedRenderer(event);
+  return getPublishingRun();
+});
+
+ipcMain.handle("queue-run:prepare", async (event, reset: unknown) => {
+  assertTrustedRenderer(event);
+  return withSerializedMutation(() => preparePublishingRun(reset));
+});
+
+ipcMain.handle("queue-run:update-item", async (event, videoId: unknown, status: unknown, error: unknown) => {
+  assertTrustedRenderer(event);
+  return withSerializedMutation(() => updatePublishingRunItem(videoId, status, error));
 });
 
 ipcMain.handle("queue:add-video", async (event, videoId: unknown) => {

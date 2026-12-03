@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { MediaLibraryItem } from "../shared/media";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../shared/queue";
+import type { PublishingRunItemStatus, PublishingRunView } from "../shared/publishing-run";
 import type { PublishingScheduleSettings, PublishingScheduleView } from "../shared/schedule";
 
 const runtimeInfo = Object.freeze({
@@ -29,4 +30,10 @@ contextBridge.exposeInMainWorld("flashCreator", {
     ipcRenderer.invoke("schedule:get") as Promise<PublishingScheduleView | null>,
   recalculatePublishingSchedule: (settings: PublishingScheduleSettings) =>
     ipcRenderer.invoke("schedule:recalculate", settings) as Promise<PublishingScheduleView>,
+  getPublishingRun: () =>
+    ipcRenderer.invoke("queue-run:get") as Promise<PublishingRunView | null>,
+  preparePublishingRun: (reset: boolean) =>
+    ipcRenderer.invoke("queue-run:prepare", reset) as Promise<PublishingRunView>,
+  updatePublishingRunItem: (videoId: string, status: PublishingRunItemStatus, error?: string) =>
+    ipcRenderer.invoke("queue-run:update-item", videoId, status, error) as Promise<PublishingRunView>,
 });

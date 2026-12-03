@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
 import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView, type QueueSortKey } from "../../shared/queue";
+import { publishingScheduleSignature, type PublishingRunItemStatus, type PublishingRunView } from "../../shared/publishing-run";
 import { MAX_POSTS_PER_LOCAL_DAY, scheduleQueueSignature, type PublishingScheduleSettings, type PublishingScheduleView } from "../../shared/schedule";
 
 type AppSection = "home" | "publisher" | "video-creator";
@@ -41,6 +42,16 @@ function formatScheduledDate(isoDate: string, timeZone: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(isoDate));
+}
+
+function runStatusLabel(status: PublishingRunItemStatus): string {
+  const labels: Record<PublishingRunItemStatus, string> = {
+    pending: "Pendiente",
+    "in-progress": "En proceso",
+    completed: "Completado",
+    error: "Error",
+  };
+  return labels[status];
 }
 
 function FlashCreatorLogo() {
@@ -180,6 +191,7 @@ export function App() {
   const [items, setItems] = useState<MediaLibraryItem[]>([]);
   const [queue, setQueue] = useState<PublishingQueueView>(EMPTY_QUEUE);
   const [schedule, setSchedule] = useState<PublishingScheduleView | null>(null);
+  const [publishingRun, setPublishingRun] = useState<PublishingRunView | null>(null);
   const [scheduleSettings, setScheduleSettings] = useState<PublishingScheduleSettings>(defaultScheduleSettings);
   const [scheduleConfigDirty, setScheduleConfigDirty] = useState(false);
   const [schedulePanelOpen, setSchedulePanelOpen] = useState(false);
@@ -199,7 +211,8 @@ export function App() {
       window.flashCreator.getMediaLibrary(),
       window.flashCreator.getPublishingQueue(),
       window.flashCreator.getPublishingSchedule(),
-    ]).then(([libraryResult, queueResult, scheduleResult]) => {
+      window.flashCreator.getPublishingRun(),
+    ]).then(([libraryResult, queueResult, scheduleResult, runResult]) => {
       if (!active) return;
       if (libraryResult.status === "fulfilled") {
         setItems(libraryResult.value);
@@ -222,12 +235,29 @@ export function App() {
         setSchedule(null);
         setError(errorMessage(scheduleResult.reason));
       }
+      if (runResult.status === "fulfilled") {
+        setPublishingRun(runResult.value);
+      } else {
+        setPublishingRun(null);
+        setError(errorMessage(runResult.reason));
+      }
     }).finally(() => {
       if (active) setLoading(false);
     });
 
     return () => { active = false; };
   }, [activeSection]);
+
+  useEffect(() => {
+    if (!publishingRun) return;
+    const queueSignature = scheduleQueueSignature(queue.items.map((item) => item.videoId));
+    const currentScheduleSignature = schedule ? publishingScheduleSignature(schedule) : null;
+    const isStale = !schedule
+      || schedule.isStale
+      || publishingRun.queueSignature !== queueSignature
+      || publishingRun.scheduleSignature !== currentScheduleSignature;
+    setPublishingRun((current) => current && current.isStale !== isStale ? { ...current, isStale } : current);
+  }, [queue.items, schedule, publishingRun]);
 
   useEffect(() => {
     if (!schedule) return;
@@ -413,6 +443,24 @@ export function App() {
     }
   }
 
+  async function handlePreparePublishingRun(reset: boolean): Promise<void> {
+    if (reset && !window.confirm("¿Reiniciar el progreso guardado? Todos los videos volverán a Pendiente. Esto no elimina ni modifica los archivos originales.")) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await window.flashCreator.preparePublishingRun(reset);
+      setPublishingRun(updated);
+      setNotice(reset
+        ? "Se reinició el progreso local. Todos los videos quedaron pendientes."
+        : "Flujo local preparado y guardado. Todavía no se ha iniciado ninguna acción en TikTok.");
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function handleQueueReady(): void {
     setError(null);
     setNotice(null);
@@ -451,6 +499,18 @@ export function App() {
     || schedule.queueSignature !== currentQueueSignature
     || scheduleQueueSignature(schedule.preview.map((item) => item.videoId)) !== currentQueueSignature
   ));
+  const publishingRunIsStale = Boolean(publishingRun && (
+    publishingRun.isStale
+    || scheduleIsStale
+    || publishingRun.queueSignature !== currentQueueSignature
+    || !schedule
+    || publishingRun.scheduleSignature !== publishingScheduleSignature(schedule)
+  ));
+  const publishingRunStatusByVideoId = new Map(publishingRun?.items.map((item) => [item.videoId, item.status]) ?? []);
+  const publishingRunErrorByVideoId = new Map(publishingRun?.items
+    .filter((item) => item.lastError)
+    .map((item) => [item.videoId, item.lastError!]) ?? []);
+  const completedRunItems = publishingRun?.items.filter((item) => item.status === "completed").length ?? 0;
 
   return (
     <main className="workspace">
@@ -735,6 +795,12 @@ export function App() {
                           <span className="preview-position">{String(index + 1).padStart(2, "0")}</span>
                           <strong title={queued?.media?.name ?? entry.videoId}>{queued?.media?.name ?? "Video no encontrado en la cola"}</strong>
                           <time dateTime={entry.scheduledAt}>{formatScheduledDate(entry.scheduledAt, schedule.settings.timeZone)}</time>
+                          <span className={`run-status ${publishingRunStatusByVideoId.get(entry.videoId) ?? "unprepared"}`}>
+                            title={publishingRunErrorByVideoId.get(entry.videoId)}
+                            {publishingRunStatusByVideoId.has(entry.videoId)
+                              ? runStatusLabel(publishingRunStatusByVideoId.get(entry.videoId)!)
+                              : "Sin preparar"}
+                          </span>
                         </li>
                       );
                     })}
@@ -742,9 +808,32 @@ export function App() {
                 </>
               )}
 
+              <div className="run-preparation">
+                <div>
+                  <h3>Progreso del flujo</h3>
+                  {!publishingRun ? (
+                    <p>Aún no hay progreso preparado. Al prepararlo, cada video queda registrado como pendiente.</p>
+                  ) : (
+                    <p>
+                      {publishingRunIsStale ? "El progreso corresponde a otra versión de la cola o la agenda." : `${completedRunItems} de ${publishingRun.items.length} videos completados.`}
+                      {publishingRunIsStale ? " Recalcula la agenda y reinicia explícitamente para crear un plan nuevo." : " El estado se conserva si cierras y vuelves a abrir la aplicación."}
+                    </p>
+                  )}
+                </div>
+                {!publishingRun ? (
+                  <button className="primary-button" type="button" onClick={() => void handlePreparePublishingRun(false)} disabled={busy || !schedule || scheduleIsStale || queue.items.length === 0}>
+                    {busy ? "Preparando…" : "Preparar progreso local"}
+                  </button>
+                ) : (
+                  <button className="secondary-button run-reset-button" type="button" onClick={() => void handlePreparePublishingRun(true)} disabled={busy || !schedule || scheduleIsStale || queue.items.length === 0}>
+                    Reiniciar progreso
+                  </button>
+                )}
+              </div>
+
               <div className="privacy-note">
                 <span className="privacy-indicator" aria-hidden="true" />
-                Esta etapa prepara y guarda horarios en este equipo; todavía no publica videos en TikTok.
+                Esta etapa guarda estados locales y horarios; no abre el navegador ni publica videos en TikTok.
               </div>
             </section>
           )}

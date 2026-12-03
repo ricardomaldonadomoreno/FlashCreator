@@ -1,5 +1,6 @@
 import type { MediaLibraryItem } from "../../shared/media";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../../shared/queue";
+import type { PublishingRunItemStatus, PublishingRunView } from "../../shared/publishing-run";
 import type { PublishingScheduleSettings, PublishingScheduleView } from "../../shared/schedule";
 
 export {};
@@ -23,6 +24,9 @@ declare global {
       sortPublishingQueue: (sortKey: QueueSortKey) => Promise<PublishingQueueView>;
       getPublishingSchedule: () => Promise<PublishingScheduleView | null>;
       recalculatePublishingSchedule: (settings: PublishingScheduleSettings) => Promise<PublishingScheduleView>;
+      getPublishingRun: () => Promise<PublishingRunView | null>;
+      preparePublishingRun: (reset: boolean) => Promise<PublishingRunView>;
+      updatePublishingRunItem: (videoId: string, status: PublishingRunItemStatus, error?: string) => Promise<PublishingRunView>;
     };
   }
 }
