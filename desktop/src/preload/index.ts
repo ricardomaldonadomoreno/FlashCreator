@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { MediaLibraryItem } from "../shared/media";
+import type { PublisherConnectionView } from "../shared/publisher-connection";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../shared/queue";
 import type { PublishingRunItemStatus, PublishingRunView } from "../shared/publishing-run";
 import type { PublishingScheduleSettings, PublishingScheduleView } from "../shared/schedule";
@@ -12,13 +13,14 @@ const runtimeInfo = Object.freeze({
 
 contextBridge.exposeInMainWorld("flashCreator", {
   getRuntimeInfo: () => ({ ...runtimeInfo }),
-  getPublisherBrowserStatus: () => ipcRenderer.invoke("publisher-browser:get-status") as Promise<boolean>,
-  openPublisherBrowser: () => ipcRenderer.invoke("publisher-browser:open") as Promise<void>,
-  closePublisherBrowser: () => ipcRenderer.invoke("publisher-browser:close") as Promise<void>,
-  onPublisherBrowserStateChanged: (callback: (isOpen: boolean) => void) => {
-    const listener = (_event: IpcRendererEvent, isOpen: boolean) => callback(isOpen);
-    ipcRenderer.on("publisher-browser:state", listener);
-    return () => ipcRenderer.removeListener("publisher-browser:state", listener);
+  getPublisherConnectionStatus: () =>
+    ipcRenderer.invoke("publisher-connection:get-status") as Promise<PublisherConnectionView>,
+  connectPublisherConnection: () => ipcRenderer.invoke("publisher-connection:connect") as Promise<void>,
+  disconnectPublisherConnection: () => ipcRenderer.invoke("publisher-connection:disconnect") as Promise<void>,
+  onPublisherConnectionStateChanged: (callback: (state: PublisherConnectionView) => void) => {
+    const listener = (_event: IpcRendererEvent, state: PublisherConnectionView) => callback(state);
+    ipcRenderer.on("publisher-connection:state", listener);
+    return () => ipcRenderer.removeListener("publisher-connection:state", listener);
   },
   getMediaLibrary: () => ipcRenderer.invoke("media:get-library") as Promise<MediaLibraryItem[]>,
   selectMediaFiles: () => ipcRenderer.invoke("media:select-videos") as Promise<MediaLibraryItem[]>,

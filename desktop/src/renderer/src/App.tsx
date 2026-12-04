@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
+import type { PublisherConnectionView } from "../../shared/publisher-connection";
 import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView, type QueueSortKey } from "../../shared/queue";
 import { publishingScheduleSignature, type PublishingRunItemStatus, type PublishingRunView } from "../../shared/publishing-run";
 import { MAX_POSTS_PER_LOCAL_DAY, scheduleQueueSignature, type PublishingScheduleSettings, type PublishingScheduleView } from "../../shared/schedule";
@@ -10,6 +11,10 @@ const EMPTY_QUEUE: PublishingQueueView = {
   version: 1,
   updatedAt: "",
   items: [],
+};
+const DISCONNECTED_PUBLISHER: PublisherConnectionView = {
+  status: "disconnected",
+  message: "Extensión Playwright desconectada.",
 };
 
 const COMMON_TIME_ZONES = [
@@ -202,16 +207,16 @@ export function App() {
   const [queueReady, setQueueReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [publisherBrowserOpen, setPublisherBrowserOpen] = useState(false);
+  const [publisherConnection, setPublisherConnection] = useState<PublisherConnectionView>(DISCONNECTED_PUBLISHER);
   const [publisherBrowserBusy, setPublisherBrowserBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    const unsubscribe = window.flashCreator.onPublisherBrowserStateChanged(setPublisherBrowserOpen);
-    void window.flashCreator.getPublisherBrowserStatus()
-      .then((isOpen) => { if (active) setPublisherBrowserOpen(isOpen); })
+    const unsubscribe = window.flashCreator.onPublisherConnectionStateChanged(setPublisherConnection);
+    void window.flashCreator.getPublisherConnectionStatus()
+      .then((state) => { if (active) setPublisherConnection(state); })
       .catch(() => undefined);
 
     return () => {
@@ -294,23 +299,23 @@ export function App() {
     setActiveSection(section);
   }
 
-  async function handlePublisherBrowserToggle(): Promise<void> {
+  async function handlePublisherConnectionToggle(): Promise<void> {
     setPublisherBrowserBusy(true);
     setError(null);
     setNotice(null);
     try {
-      if (publisherBrowserOpen) {
-        await window.flashCreator.closePublisherBrowser();
-        setPublisherBrowserOpen(false);
-        setNotice("Se cerró la ventana independiente del navegador.");
+      if (publisherConnection.status === "connected" || publisherConnection.status === "connecting") {
+        await window.flashCreator.disconnectPublisherConnection();
+        setPublisherConnection(await window.flashCreator.getPublisherConnectionStatus());
+        setNotice("Playwright se desconectó; Chrome o Edge y sus pestañas siguen abiertos.");
       } else {
-        await window.flashCreator.openPublisherBrowser();
-        setPublisherBrowserOpen(await window.flashCreator.getPublisherBrowserStatus());
-        setNotice("TikTok Studio se abrió en otra ventana. Inicia sesión allí; la sesión se conserva localmente en este equipo.");
+        await window.flashCreator.connectPublisherConnection();
+        setPublisherConnection(await window.flashCreator.getPublisherConnectionStatus());
+        setNotice("Solicitud iniciada. Aprueba manualmente la pestaña de TikTok Studio en Chrome o Edge.");
       }
     } catch (reason) {
       setError(errorMessage(reason));
-      setPublisherBrowserOpen(await window.flashCreator.getPublisherBrowserStatus().catch(() => false));
+      setPublisherConnection(await window.flashCreator.getPublisherConnectionStatus().catch(() => DISCONNECTED_PUBLISHER));
     } finally {
       setPublisherBrowserBusy(false);
     }
@@ -899,33 +904,46 @@ export function App() {
 
               <div className="privacy-note">
                 <span className="privacy-indicator" aria-hidden="true" />
-                El progreso y la agenda se guardan localmente; el navegador independiente no realiza clics, cargas ni publicaciones automáticas.
+                El progreso y la agenda se guardan localmente. Esta conexión solo confirma la pestaña aprobada; no hace clics, cargas ni publicaciones.
               </div>
             </section>
           )}
 
           <section className="browser-card" aria-labelledby="browser-card-title">
             <div className="browser-card-copy">
-              <p className="eyebrow">VENTANA LOCAL · SESIÓN INDEPENDIENTE</p>
-              <h2 id="browser-card-title">TikTok Studio en tu navegador</h2>
+              <p className="eyebrow">PUENTE LOCAL · EXTENSIÓN PLAYWRIGHT</p>
+              <h2 id="browser-card-title">Conecta una pestaña existente</h2>
               <p>
-                Abre TikTok Studio en una ventana separada de Chrome o Edge. Su perfil guarda la sesión localmente;
-                Flash Creator no incrusta la página ni automatiza cargas o publicaciones en esta etapa.
+                Usa Chrome o Edge con la extensión oficial de Playwright instalada. Aprueba manualmente la pestaña abierta de TikTok Studio;
+                en este hito Flash Creator solo confirma la conexión y no hace clics, cargas ni publicaciones.
               </p>
             </div>
             <div className="browser-card-actions">
-              <span className={`browser-state-pill${publisherBrowserOpen ? " is-open" : ""}`} role="status">
-                <span className="state-dot" /> {publisherBrowserOpen ? "Navegador abierto" : "Navegador cerrado"}
+              <span className={`browser-state-pill ${publisherConnection.status}`} role="status">
+                <span className="state-dot" /> {publisherConnection.status === "connected"
+                  ? "Extensión conectada"
+                  : publisherConnection.status === "connecting"
+                    ? "Esperando aprobación"
+                    : publisherConnection.status === "error"
+                      ? "Error de conexión"
+                      : "Desconectada"}
               </span>
+              <p className={`browser-connection-detail ${publisherConnection.status}`} role={publisherConnection.status === "error" ? "alert" : "status"}>
+                {publisherConnection.message}
+              </p>
               <button
-                className={`${publisherBrowserOpen ? "secondary-button" : "primary-button"} browser-action-button`}
+                className={`${publisherConnection.status === "connected" ? "secondary-button" : "primary-button"} browser-action-button`}
                 type="button"
-                onClick={() => void handlePublisherBrowserToggle()}
+                onClick={() => void handlePublisherConnectionToggle()}
                 disabled={publisherBrowserBusy}
               >
                 {publisherBrowserBusy
-                  ? publisherBrowserOpen ? "Cerrando…" : "Abriendo…"
-                  : publisherBrowserOpen ? "Cerrar navegador" : "Abrir TikTok Studio"}
+                  ? "Procesando…"
+                  : publisherConnection.status === "connecting"
+                    ? "Cancelar conexión"
+                    : publisherConnection.status === "connected"
+                      ? "Desconectar"
+                      : "Conectar Playwright"}
               </button>
             </div>
           </section>

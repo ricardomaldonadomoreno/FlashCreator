@@ -1,4 +1,5 @@
 import type { MediaLibraryItem } from "../../shared/media";
+import type { PublisherConnectionView } from "../../shared/publisher-connection";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../../shared/queue";
 import type { PublishingRunItemStatus, PublishingRunView } from "../../shared/publishing-run";
 import type { PublishingScheduleSettings, PublishingScheduleView } from "../../shared/schedule";
@@ -13,10 +14,10 @@ declare global {
         chromium: string;
         node: string;
       };
-      getPublisherBrowserStatus: () => Promise<boolean>;
-      openPublisherBrowser: () => Promise<void>;
-      closePublisherBrowser: () => Promise<void>;
-      onPublisherBrowserStateChanged: (callback: (isOpen: boolean) => void) => () => void;
+      getPublisherConnectionStatus: () => Promise<PublisherConnectionView>;
+      connectPublisherConnection: () => Promise<void>;
+      disconnectPublisherConnection: () => Promise<void>;
+      onPublisherConnectionStateChanged: (callback: (state: PublisherConnectionView) => void) => () => void;
       getMediaLibrary: () => Promise<MediaLibraryItem[]>;
       selectMediaFiles: () => Promise<MediaLibraryItem[]>;
       selectFolderAndQueue: () => Promise<FolderQueueImportResult>;
