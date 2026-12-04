@@ -113,6 +113,7 @@ async function openPublisherBrowser(): Promise<void> {
         context = await chromium.launchPersistentContext(profilePath, {
           channel,
           headless: false,
+          chromiumSandbox: true,
           viewport: null,
         });
         break;
