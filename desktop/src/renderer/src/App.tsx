@@ -196,6 +196,8 @@ export function App() {
   const [scheduleConfigDirty, setScheduleConfigDirty] = useState(false);
   const [schedulePanelOpen, setSchedulePanelOpen] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
+  const [queueListExpanded, setQueueListExpanded] = useState(false);
+  const [schedulePreviewExpanded, setSchedulePreviewExpanded] = useState(false);
   const [queueSortKey, setQueueSortKey] = useState<QueueSortKey | null>(null);
   const [queueReady, setQueueReady] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -510,6 +512,7 @@ export function App() {
       setError(`${unavailableCount} ${unavailableCount === 1 ? "video no está disponible" : "videos no están disponibles"}. Revisa o quita esos archivos antes de continuar.`);
       return;
     }
+    setQueueListExpanded(false);
     setSchedulePanelOpen(true);
     setNotice("Cola lista. Configura el inicio y el intervalo; después recalcula para guardar la vista previa.");
   }
@@ -714,6 +717,22 @@ export function App() {
               <span className="queue-count" aria-label={`${queue.items.length} de ${MAX_PUBLISHING_QUEUE_ITEMS} videos en cola`}>{queue.items.length}/{MAX_PUBLISHING_QUEUE_ITEMS}</span>
             </div>
 
+            {queueReady && queue.items.length > 0 && (
+              <div className="list-disclosure-row">
+                <span>{queue.items.length} videos en cola · {queueListExpanded ? "lista desplegada" : "lista minimizada"}</span>
+                <button
+                  className="list-disclosure-button"
+                  type="button"
+                  onClick={() => setQueueListExpanded((expanded) => !expanded)}
+                  aria-expanded={queueListExpanded}
+                  aria-controls="publishing-queue-list"
+                >
+                  {queueListExpanded ? "Minimizar lista" : "Ver lista"}
+                  <span aria-hidden="true">{queueListExpanded ? "⌃" : "⌄"}</span>
+                </button>
+              </div>
+            )}
+
             {!queueReady ? (
               <div className="queue-empty" role="status">La cola no está disponible hasta que se pueda leer de forma segura.</div>
             ) : queue.items.length === 0 ? (
@@ -722,7 +741,7 @@ export function App() {
                 <span>Elige una carpeta para cargar todos sus videos compatibles directamente aquí.</span>
               </div>
             ) : (
-              <ol className="queue-list" aria-label="Orden de la cola de publicación">
+              <ol id="publishing-queue-list" className="queue-list" aria-label="Orden de la cola de publicación" hidden={!queueListExpanded}>
                 {queue.items.map((queuedItem, index) => {
                   const media = queuedItem.media;
                   const fileState = !media || !media.available
@@ -849,8 +868,18 @@ export function App() {
                   <div className="preview-heading">
                     <h3>Vista previa {scheduleIsStale ? "(desactualizada)" : "guardada"}</h3>
                     <span>{schedule.preview.length} videos · calculada {formatScheduledDate(schedule.calculatedAt, schedule.settings.timeZone)}</span>
+                    <button
+                      className="list-disclosure-button schedule-preview-toggle"
+                      type="button"
+                      onClick={() => setSchedulePreviewExpanded((expanded) => !expanded)}
+                      aria-expanded={schedulePreviewExpanded}
+                      aria-controls="schedule-preview-list"
+                    >
+                      {schedulePreviewExpanded ? "Minimizar horarios" : "Ver horarios"}
+                      <span aria-hidden="true">{schedulePreviewExpanded ? "⌃" : "⌄"}</span>
+                    </button>
                   </div>
-                  <ol className="schedule-preview-list" aria-label="Fechas y horas previstas por video">
+                  <ol id="schedule-preview-list" className="schedule-preview-list" aria-label="Fechas y horas previstas por video" hidden={!schedulePreviewExpanded}>
                     {schedule.preview.map((entry, index) => {
                       const queued = queue.items.find((item) => item.videoId === entry.videoId);
                       return (
