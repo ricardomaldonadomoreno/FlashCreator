@@ -416,6 +416,10 @@ h1 { max-width: 780px; margin: 0; color: var(--paper); font-size: clamp(34px, 4v
 .browser-state-pill.connecting .state-dot { background: var(--gold); }
 .browser-state-pill.error { color: #ff8c82; }
 .browser-state-pill.error .state-dot { background: #ff6e62; }
+.browser-state-pill.studio-tab-detected { color: var(--celadon); }
+.browser-state-pill.studio-tab-detected .state-dot { background: var(--celadon); }
+.browser-state-pill.studio-tab-missing { color: var(--gold); }
+.browser-state-pill.studio-tab-missing .state-dot { background: var(--gold); }
 .browser-connection-detail { max-width: 280px; margin: 0; color: #8998a9; font-size: 10px; line-height: 1.55; text-align: right; }
 .browser-connection-detail.error { color: #ffaaa3; }
 .browser-action-button { min-width: 154px; white-space: nowrap; }

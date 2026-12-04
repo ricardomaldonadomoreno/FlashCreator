@@ -15,6 +15,7 @@ const EMPTY_QUEUE: PublishingQueueView = {
 const DISCONNECTED_PUBLISHER: PublisherConnectionView = {
   status: "disconnected",
   message: "Extensión Playwright desconectada.",
+  studioTabDetected: null,
 };
 
 const COMMON_TIME_ZONES = [
@@ -904,7 +905,7 @@ export function App() {
 
               <div className="privacy-note">
                 <span className="privacy-indicator" aria-hidden="true" />
-                El progreso y la agenda se guardan localmente. Esta conexión solo confirma la pestaña aprobada; no hace clics, cargas ni publicaciones.
+                El progreso y la agenda se guardan localmente. La comprobación usa el título y la URL de pestañas autorizadas; no extrae el contenido visible ni cookies, y no hace clics, cargas o publicaciones.
               </div>
             </section>
           )}
@@ -915,7 +916,7 @@ export function App() {
               <h2 id="browser-card-title">Conecta una pestaña existente</h2>
               <p>
                 Usa Chrome o Edge con la extensión oficial de Playwright instalada. Aprueba manualmente la pestaña abierta de TikTok Studio;
-                en este hito Flash Creator solo confirma la conexión y no hace clics, cargas ni publicaciones.
+                en este hito Flash Creator solo comprueba la conexión y los metadatos de la pestaña autorizada (título y URL); no extrae su contenido visible ni cookies, y no hace clics, cargas o publicaciones.
               </p>
             </div>
             <div className="browser-card-actions">
@@ -928,6 +929,13 @@ export function App() {
                       ? "Error de conexión"
                       : "Desconectada"}
               </span>
+              {publisherConnection.status === "connected" && (
+                <span className={`browser-state-pill studio-tab-${publisherConnection.studioTabDetected === true ? "detected" : "missing"}`} role="status">
+                  <span className="state-dot" /> {publisherConnection.studioTabDetected === true
+                    ? "TikTok Studio detectado"
+                    : "TikTok Studio no detectado"}
+                </span>
+              )}
               <p className={`browser-connection-detail ${publisherConnection.status}`} role={publisherConnection.status === "error" ? "alert" : "status"}>
                 {publisherConnection.message}
               </p>

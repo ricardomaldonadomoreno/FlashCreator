@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createConnection } from "@playwright/mcp";
-import type { PublisherConnectionView } from "../shared/publisher-connection";
+import { hasTikTokStudioTabInList, type PublisherConnectionView } from "../shared/publisher-connection";
 
 type McpServer = Awaited<ReturnType<typeof createConnection>>;
 type StateListener = (state: PublisherConnectionView) => void;
@@ -9,22 +9,27 @@ type StateListener = (state: PublisherConnectionView) => void;
 const INITIAL_STATE: PublisherConnectionView = {
   status: "disconnected",
   message: "Extensión Playwright desconectada.",
+  studioTabDetected: null,
 };
 
-function toolErrorMessage(result: unknown): string {
+function toolText(result: unknown): string {
   const content = result && typeof result === "object"
     ? (result as { content?: unknown }).content
     : undefined;
-  const text = Array.isArray(content)
+  return Array.isArray(content)
     ? content
       .filter((item): item is { type: "text"; text: string } => Boolean(item)
         && typeof item === "object"
         && (item as { type?: unknown }).type === "text"
         && typeof (item as { text?: unknown }).text === "string")
-      .map((item) => item.text.replace(/^### Error\s*/u, "").trim())
+      .map((item) => item.text.trim())
       .filter(Boolean)
       .join("\n")
     : "";
+}
+
+function toolErrorMessage(result: unknown): string {
+  const text = toolText(result).replace(/^### Error\s*/u, "").trim();
   return text || "Playwright no pudo confirmar la conexión con la extensión.";
 }
 
@@ -64,6 +69,7 @@ export class PublisherMcpConnection {
     this.setState({
       status: "connecting",
       message: "Esperando que apruebes manualmente una pestaña en Chrome o Edge…",
+      studioTabDetected: null,
     });
 
     const operation = this.startConnection(generation);
@@ -114,7 +120,7 @@ export class PublisherMcpConnection {
       await client?.close().catch(() => undefined);
       await server?.close().catch(() => undefined);
       if (generation === this.generation) {
-        this.setState({ status: "error", message: errorMessage(error) });
+        this.setState({ status: "error", message: errorMessage(error), studioTabDetected: null });
       }
     }
   }
@@ -129,9 +135,13 @@ export class PublisherMcpConnection {
       if (result.isError) throw new Error(toolErrorMessage(result));
       if (generation !== this.generation || client !== this.client) return;
 
+      const studioTabDetected = hasTikTokStudioTabInList(toolText(result));
       this.setState({
         status: "connected",
-        message: "Extensión conectada. Confirma que aprobaste la pestaña de TikTok Studio.",
+        studioTabDetected,
+        message: studioTabDetected
+          ? "La URL de una pestaña autorizada coincide con TikTok Studio. Solo se consultó el listado de pestañas; no se inspeccionó el contenido de la página."
+          : "La extensión responde, pero TikTok Studio no aparece entre las pestañas autorizadas. Abre y autoriza esa pestaña; no se navegó a ella.",
       });
       this.heartbeat = setTimeout(() => {
         void this.probeApprovedTabs(generation, client);
@@ -142,6 +152,7 @@ export class PublisherMcpConnection {
       this.setState({
         status: "error",
         message: errorMessage(error),
+        studioTabDetected: null,
       });
     }
   }
