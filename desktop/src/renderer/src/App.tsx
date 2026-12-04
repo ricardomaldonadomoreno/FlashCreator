@@ -621,32 +621,6 @@ export function App() {
           {error && <div className="message error-message page-message" role="alert">{error}</div>}
           {notice && <div className="message notice-message page-message" role="status">{notice}</div>}
 
-          <section className="browser-card" aria-labelledby="browser-card-title">
-            <div className="browser-card-copy">
-              <p className="eyebrow">VENTANA LOCAL · SESIÓN INDEPENDIENTE</p>
-              <h2 id="browser-card-title">TikTok Studio en tu navegador</h2>
-              <p>
-                Abre TikTok Studio en una ventana separada de Chrome o Edge. Su perfil guarda la sesión localmente;
-                Flash Creator no incrusta la página ni automatiza cargas o publicaciones en esta etapa.
-              </p>
-            </div>
-            <div className="browser-card-actions">
-              <span className={`browser-state-pill${publisherBrowserOpen ? " is-open" : ""}`} role="status">
-                <span className="state-dot" /> {publisherBrowserOpen ? "Navegador abierto" : "Navegador cerrado"}
-              </span>
-              <button
-                className={`${publisherBrowserOpen ? "secondary-button" : "primary-button"} browser-action-button`}
-                type="button"
-                onClick={() => void handlePublisherBrowserToggle()}
-                disabled={publisherBrowserBusy}
-              >
-                {publisherBrowserBusy
-                  ? publisherBrowserOpen ? "Cerrando…" : "Abriendo…"
-                  : publisherBrowserOpen ? "Cerrar navegador" : "Abrir TikTok Studio"}
-              </button>
-            </div>
-          </section>
-
           <section className="library-card" aria-labelledby="library-section-title">
             <div className="library-header">
               <div>
@@ -929,6 +903,32 @@ export function App() {
               </div>
             </section>
           )}
+
+          <section className="browser-card" aria-labelledby="browser-card-title">
+            <div className="browser-card-copy">
+              <p className="eyebrow">VENTANA LOCAL · SESIÓN INDEPENDIENTE</p>
+              <h2 id="browser-card-title">TikTok Studio en tu navegador</h2>
+              <p>
+                Abre TikTok Studio en una ventana separada de Chrome o Edge. Su perfil guarda la sesión localmente;
+                Flash Creator no incrusta la página ni automatiza cargas o publicaciones en esta etapa.
+              </p>
+            </div>
+            <div className="browser-card-actions">
+              <span className={`browser-state-pill${publisherBrowserOpen ? " is-open" : ""}`} role="status">
+                <span className="state-dot" /> {publisherBrowserOpen ? "Navegador abierto" : "Navegador cerrado"}
+              </span>
+              <button
+                className={`${publisherBrowserOpen ? "secondary-button" : "primary-button"} browser-action-button`}
+                type="button"
+                onClick={() => void handlePublisherBrowserToggle()}
+                disabled={publisherBrowserBusy}
+              >
+                {publisherBrowserBusy
+                  ? publisherBrowserOpen ? "Cerrando…" : "Abriendo…"
+                  : publisherBrowserOpen ? "Cerrar navegador" : "Abrir TikTok Studio"}
+              </button>
+            </div>
+          </section>
 
           <footer className="runtime-card" aria-label="Versiones del runtime">
             <span>Entorno local</span>
