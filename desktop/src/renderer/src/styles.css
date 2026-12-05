@@ -422,6 +422,7 @@ h1 { max-width: 780px; margin: 0; color: var(--paper); font-size: clamp(34px, 4v
 .browser-state-pill.studio-tab-missing .state-dot { background: var(--gold); }
 .browser-connection-detail { max-width: 280px; margin: 0; color: #8998a9; font-size: 10px; line-height: 1.55; text-align: right; }
 .browser-connection-detail.error { color: #ffaaa3; }
+.browser-inspection-result { max-width: 280px; margin: 0; color: var(--celadon); font-size: 10px; line-height: 1.55; text-align: right; }
 .browser-action-button { min-width: 154px; white-space: nowrap; }
 
 .preflight-card {
@@ -682,6 +683,7 @@ h1 { max-width: 780px; margin: 0; color: var(--paper); font-size: clamp(34px, 4v
   .browser-card { align-items: flex-start; flex-direction: column; gap: 15px; padding: 16px 13px; }
   .browser-card-actions { width: 100%; align-items: flex-start; }
   .browser-connection-detail { max-width: 100%; text-align: left; }
+  .browser-inspection-result { max-width: 100%; text-align: left; }
   .preflight-header { align-items: flex-start; flex-direction: column; gap: 11px; padding: 16px 13px 13px; }
   .preflight-summary { padding-right: 13px; padding-left: 13px; }
   .preflight-next-item { grid-template-columns: 27px minmax(0, 1fr); gap: 9px; margin: 12px 13px; padding: 11px; }

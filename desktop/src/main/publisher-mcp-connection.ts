@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createConnection } from "@playwright/mcp";
 import { hasTikTokStudioTabInList, type PublisherConnectionView } from "../shared/publisher-connection";
+import { summarizePublisherStudioSnapshot, type PublisherStudioInspection } from "../shared/publisher-studio-inspection";
 
 type McpServer = Awaited<ReturnType<typeof createConnection>>;
 type StateListener = (state: PublisherConnectionView) => void;
@@ -88,7 +89,7 @@ export class PublisherMcpConnection {
     try {
       server = await createConnection({
         extension: true,
-        capabilities: ["core-tabs"],
+        capabilities: ["core", "core-tabs"],
         tabGroup: false,
         sessionName: "Flash Creator",
         webmcp: false,
@@ -106,6 +107,9 @@ export class PublisherMcpConnection {
       const { tools } = await client.listTools();
       if (!tools.some((tool) => tool.name === "browser_tabs")) {
         throw new Error("La versión de Playwright MCP no expuso la consulta de pestañas necesaria.");
+      }
+      if (!tools.some((tool) => tool.name === "browser_snapshot")) {
+        throw new Error("La versión de Playwright MCP no expuso la lectura de página necesaria.");
       }
       if (generation !== this.generation) {
         await client.close();
@@ -127,7 +131,7 @@ export class PublisherMcpConnection {
 
   private async probeApprovedTabs(generation: number, client: Client): Promise<void> {
     try {
-      // This is the only browser operation enabled in this milestone: list approved tabs.
+      // The periodic connection probe only lists the tabs the user approved.
       const result = await client.callTool({
         name: "browser_tabs",
         arguments: { action: "list" },
@@ -140,8 +144,8 @@ export class PublisherMcpConnection {
         status: "connected",
         studioTabDetected,
         message: studioTabDetected
-          ? "La URL de una pestaña autorizada coincide con TikTok Studio. Solo se consultó el listado de pestañas; no se inspeccionó el contenido de la página."
-          : "La extensión responde, pero TikTok Studio no aparece entre las pestañas autorizadas. Abre y autoriza esa pestaña; no se navegó a ella.",
+          ? "La URL de una pestaña autorizada coincide con TikTok Studio."
+          : "La extensión responde, pero TikTok Studio no aparece entre las pestañas autorizadas. Abre y autoriza esa pestaña.",
       });
       this.heartbeat = setTimeout(() => {
         void this.probeApprovedTabs(generation, client);
@@ -155,6 +159,35 @@ export class PublisherMcpConnection {
         studioTabDetected: null,
       });
     }
+  }
+
+  async inspectTikTokStudio(): Promise<PublisherStudioInspection> {
+    const client = this.client;
+    if (!client || this.state.status !== "connected") {
+      throw new Error("Conecta primero la extensión Playwright.");
+    }
+    if (this.state.studioTabDetected !== true) {
+      throw new Error("TikTok Studio no está detectado entre las pestañas autorizadas.");
+    }
+
+    const tabsResult = await client.callTool({
+      name: "browser_tabs",
+      arguments: { action: "list" },
+    });
+    if (tabsResult.isError) throw new Error(toolErrorMessage(tabsResult));
+    if (!hasTikTokStudioTabInList(toolText(tabsResult))) {
+      throw new Error("TikTok Studio ya no está entre las pestañas autorizadas; no se inspeccionó ninguna página.");
+    }
+
+    const snapshotResult = await client.callTool({
+      name: "browser_snapshot",
+      arguments: { depth: 4 },
+    });
+    if (snapshotResult.isError) throw new Error(toolErrorMessage(snapshotResult));
+    const snapshot = toolText(snapshotResult);
+    if (!snapshot) throw new Error("Playwright no devolvió una lectura accesible de la página.");
+
+    return summarizePublisherStudioSnapshot(snapshot);
   }
 
   private async releaseResources(): Promise<void> {

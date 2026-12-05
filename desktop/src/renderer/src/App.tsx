@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { MediaLibraryItem } from "../../shared/media";
 import type { PublisherConnectionView } from "../../shared/publisher-connection";
+import type { PublisherStudioInspection } from "../../shared/publisher-studio-inspection";
 import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView, type QueueSortKey } from "../../shared/queue";
 import { publishingScheduleSignature, type PublishingRunItemStatus, type PublishingRunView } from "../../shared/publishing-run";
 import { MAX_POSTS_PER_LOCAL_DAY, scheduleQueueSignature, type PublishingScheduleSettings, type PublishingScheduleView } from "../../shared/schedule";
@@ -241,6 +242,7 @@ export function App() {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [publisherConnection, setPublisherConnection] = useState<PublisherConnectionView>(DISCONNECTED_PUBLISHER);
+  const [publisherInspection, setPublisherInspection] = useState<PublisherStudioInspection | null>(null);
   const [publisherBrowserBusy, setPublisherBrowserBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -334,6 +336,7 @@ export function App() {
 
   async function handlePublisherConnectionToggle(): Promise<void> {
     setPublisherBrowserBusy(true);
+    setPublisherInspection(null);
     setError(null);
     setNotice(null);
     try {
@@ -349,6 +352,24 @@ export function App() {
     } catch (reason) {
       setError(errorMessage(reason));
       setPublisherConnection(await window.flashCreator.getPublisherConnectionStatus().catch(() => DISCONNECTED_PUBLISHER));
+    } finally {
+      setPublisherBrowserBusy(false);
+    }
+  }
+
+  async function handleInspectPublisherStudio(): Promise<void> {
+    setPublisherBrowserBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await window.flashCreator.inspectPublisherStudio();
+      setPublisherInspection(result);
+      setNotice(result.uploadControlDetected
+        ? `Lectura completada: ${result.interactiveControlCount} controles; se detectó una etiqueta que podría corresponder a carga. No se hizo clic ni se envió nada.`
+        : `Lectura completada: ${result.interactiveControlCount} controles; no se detectó una etiqueta de carga. No se hizo clic ni se envió nada.`);
+    } catch (reason) {
+      setPublisherInspection(null);
+      setError(errorMessage(reason));
     } finally {
       setPublisherBrowserBusy(false);
     }
@@ -1007,7 +1028,7 @@ export function App() {
               <h2 id="browser-card-title">Conecta una pestaña existente</h2>
               <p>
                 Usa Chrome o Edge con la extensión oficial de Playwright instalada. Aprueba manualmente la pestaña abierta de TikTok Studio;
-                en este hito Flash Creator solo comprueba la conexión y los metadatos de la pestaña autorizada (título y URL); no extrae su contenido visible ni cookies, y no hace clics, cargas o publicaciones.
+                antes de inspeccionarla, deja activa esa pestaña en Chrome o Edge. La conexión comprueba la lista de pestañas. Si pulsas «Inspeccionar interfaz», Flash Creator lee el árbol accesible, lo procesa localmente y muestra solo un resumen; no guarda el texto ni lo envía a servicios externos, y no hace clics, navega, carga o publica.
               </p>
             </div>
             <div className="browser-card-actions">
@@ -1030,6 +1051,23 @@ export function App() {
               <p className={`browser-connection-detail ${publisherConnection.status}`} role={publisherConnection.status === "error" ? "alert" : "status"}>
                 {publisherConnection.message}
               </p>
+              {publisherInspection && (
+                <p className="browser-inspection-result" role="status">
+                  Inspección: {publisherInspection.interactiveControlCount} controles accesibles; {publisherInspection.uploadControlDetected
+                    ? "se detectó una etiqueta que podría indicar carga."
+                    : "no se detectó una etiqueta de carga."} Detección orientativa; no se realizó ninguna acción.
+                </p>
+              )}
+              {publisherConnection.status === "connected" && publisherConnection.studioTabDetected === true && (
+                <button
+                  className="secondary-button browser-action-button"
+                  type="button"
+                  onClick={() => void handleInspectPublisherStudio()}
+                  disabled={publisherBrowserBusy}
+                >
+                  {publisherBrowserBusy ? "Leyendo…" : "Inspeccionar interfaz"}
+                </button>
+              )}
               <button
                 className={`${publisherConnection.status === "connected" ? "secondary-button" : "primary-button"} browser-action-button`}
                 type="button"

@@ -10,6 +10,7 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 import type { MediaLibraryItem, StoredMediaItem, SupportedVideoExtension } from "../shared/media";
+import type { PublisherStudioInspection } from "../shared/publisher-studio-inspection";
 import { PublisherMcpConnection } from "./publisher-mcp-connection";
 import type {
   FolderQueueImportResult,
@@ -664,6 +665,11 @@ ipcMain.handle("publisher-connection:connect", async (event) => {
 ipcMain.handle("publisher-connection:disconnect", async (event) => {
   assertTrustedRenderer(event);
   await publisherMcpConnection.disconnect();
+});
+
+ipcMain.handle("publisher-connection:inspect-studio", async (event): Promise<PublisherStudioInspection> => {
+  assertTrustedRenderer(event);
+  return publisherMcpConnection.inspectTikTokStudio();
 });
 
 ipcMain.handle("media:get-library", async (event) => {

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { MediaLibraryItem } from "../shared/media";
 import type { PublisherConnectionView } from "../shared/publisher-connection";
+import type { PublisherStudioInspection } from "../shared/publisher-studio-inspection";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../shared/queue";
 import type { PublishingRunItemStatus, PublishingRunView } from "../shared/publishing-run";
 import type { PublishingScheduleSettings, PublishingScheduleView } from "../shared/schedule";
@@ -17,6 +18,8 @@ contextBridge.exposeInMainWorld("flashCreator", {
     ipcRenderer.invoke("publisher-connection:get-status") as Promise<PublisherConnectionView>,
   connectPublisherConnection: () => ipcRenderer.invoke("publisher-connection:connect") as Promise<void>,
   disconnectPublisherConnection: () => ipcRenderer.invoke("publisher-connection:disconnect") as Promise<void>,
+  inspectPublisherStudio: () =>
+    ipcRenderer.invoke("publisher-connection:inspect-studio") as Promise<PublisherStudioInspection>,
   onPublisherConnectionStateChanged: (callback: (state: PublisherConnectionView) => void) => {
     const listener = (_event: IpcRendererEvent, state: PublisherConnectionView) => callback(state);
     ipcRenderer.on("publisher-connection:state", listener);

@@ -1,5 +1,6 @@
 import type { MediaLibraryItem } from "../../shared/media";
 import type { PublisherConnectionView } from "../../shared/publisher-connection";
+import type { PublisherStudioInspection } from "../../shared/publisher-studio-inspection";
 import type { FolderQueueImportResult, PublishingQueueView, QueueSortKey } from "../../shared/queue";
 import type { PublishingRunItemStatus, PublishingRunView } from "../../shared/publishing-run";
 import type { PublishingScheduleSettings, PublishingScheduleView } from "../../shared/schedule";
@@ -17,6 +18,7 @@ declare global {
       getPublisherConnectionStatus: () => Promise<PublisherConnectionView>;
       connectPublisherConnection: () => Promise<void>;
       disconnectPublisherConnection: () => Promise<void>;
+      inspectPublisherStudio: () => Promise<PublisherStudioInspection>;
       onPublisherConnectionStateChanged: (callback: (state: PublisherConnectionView) => void) => () => void;
       getMediaLibrary: () => Promise<MediaLibraryItem[]>;
       selectMediaFiles: () => Promise<MediaLibraryItem[]>;
