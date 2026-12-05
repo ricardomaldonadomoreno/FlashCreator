@@ -424,6 +424,54 @@ h1 { max-width: 780px; margin: 0; color: var(--paper); font-size: clamp(34px, 4v
 .browser-connection-detail.error { color: #ffaaa3; }
 .browser-action-button { min-width: 154px; white-space: nowrap; }
 
+.preflight-card {
+  overflow: hidden;
+  margin-top: 18px;
+  border: 1px solid rgba(169, 205, 190, .2);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(20, 34, 59, .74), rgba(12, 21, 37, .82));
+}
+.preflight-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 19px 22px 15px;
+  border-bottom: 1px solid rgba(169, 205, 190, .1);
+}
+.preflight-header .eyebrow { margin-bottom: 7px; }
+.preflight-header h2 { margin: 0; color: var(--paper); font-size: 14px; font-weight: 700; }
+.preflight-header p:not(.eyebrow) { margin: 7px 0 0; color: #8998a9; font-size: 10px; line-height: 1.6; }
+.preflight-state-pill { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; font-size: 9px; white-space: nowrap; }
+.preflight-state-pill.ready, .preflight-state-pill.completed { color: var(--celadon); }
+.preflight-state-pill.ready .state-dot, .preflight-state-pill.completed .state-dot { background: var(--celadon); }
+.preflight-state-pill.attention, .preflight-state-pill.blocked { color: var(--gold); }
+.preflight-state-pill.attention .state-dot, .preflight-state-pill.blocked .state-dot { background: var(--gold); }
+.preflight-state-pill.unavailable { color: #9aa6b5; }
+.preflight-summary { margin: 0; padding: 13px 22px 0; color: #b5c0ca; font-size: 10px; line-height: 1.55; }
+.preflight-next-item {
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr) minmax(185px, auto);
+  align-items: center;
+  gap: 13px;
+  margin: 13px 22px;
+  padding: 13px;
+  border: 1px solid rgba(169, 205, 190, .12);
+  border-radius: 10px;
+  background: rgba(4, 10, 20, .18);
+}
+.preflight-position { color: var(--gold); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; text-align: center; }
+.preflight-video-info { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.preflight-video-info strong { max-width: 100%; overflow: hidden; color: #e8ebe7; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.preflight-video-info span { color: #8998a9; font-size: 9px; }
+.preflight-time { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.preflight-time span { color: #8190a3; font-size: 9px; }
+.preflight-time time { color: var(--celadon); font-size: 10px; text-align: right; }
+.preflight-time strong { color: #edc66d; font-size: 10px; font-weight: 600; }
+.preflight-empty { margin: 13px 22px; padding: 16px; border: 1px dashed rgba(169, 205, 190, .16); border-radius: 9px; color: #8998a9; font-size: 10px; text-align: center; }
+.preflight-warnings { display: grid; gap: 7px; margin: 0; padding: 0 22px 15px 39px; color: #e9c778; font-size: 9px; line-height: 1.55; }
+.preflight-privacy-note { border-top: 1px solid rgba(169, 205, 190, .1); }
+
 .page-message { margin: 0 0 14px; }
 .queue-add-button {
   min-height: 30px;
@@ -634,6 +682,13 @@ h1 { max-width: 780px; margin: 0; color: var(--paper); font-size: clamp(34px, 4v
   .browser-card { align-items: flex-start; flex-direction: column; gap: 15px; padding: 16px 13px; }
   .browser-card-actions { width: 100%; align-items: flex-start; }
   .browser-connection-detail { max-width: 100%; text-align: left; }
+  .preflight-header { align-items: flex-start; flex-direction: column; gap: 11px; padding: 16px 13px 13px; }
+  .preflight-summary { padding-right: 13px; padding-left: 13px; }
+  .preflight-next-item { grid-template-columns: 27px minmax(0, 1fr); gap: 9px; margin: 12px 13px; padding: 11px; }
+  .preflight-time { grid-column: 2; align-items: flex-start; }
+  .preflight-time time { text-align: left; }
+  .preflight-empty { margin: 12px 13px; }
+  .preflight-warnings { padding-right: 13px; padding-left: 29px; }
   .queue-add-button { margin-left: 45px; }
   .library-folder-button { gap: 9px; padding: 12px 13px; }
   .folder-summary, .folder-queued { font-size: 9px; }

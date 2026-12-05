@@ -4,6 +4,7 @@ import type { PublisherConnectionView } from "../../shared/publisher-connection"
 import { MAX_PUBLISHING_QUEUE_ITEMS, type PublishingQueueView, type QueueSortKey } from "../../shared/queue";
 import { publishingScheduleSignature, type PublishingRunItemStatus, type PublishingRunView } from "../../shared/publishing-run";
 import { MAX_POSTS_PER_LOCAL_DAY, scheduleQueueSignature, type PublishingScheduleSettings, type PublishingScheduleView } from "../../shared/schedule";
+import { derivePublisherPreflight, type PublisherPreflightProgressStatus, type PublisherPreflightState } from "../../shared/publisher-preflight";
 
 type AppSection = "home" | "publisher" | "video-creator";
 
@@ -56,6 +57,37 @@ function runStatusLabel(status: PublishingRunItemStatus): string {
     "in-progress": "En proceso",
     completed: "Completado",
     error: "Error",
+  };
+  return labels[status];
+}
+
+function preflightStatusLabel(status: PublisherPreflightState): string {
+  const labels: Record<PublisherPreflightState, string> = {
+    ready: "Datos listos",
+    attention: "Revisión pendiente",
+    blocked: "Requisitos pendientes",
+    completed: "Flujo completado",
+    unavailable: "Cola no disponible",
+  };
+  return labels[status];
+}
+
+function preflightProgressLabel(status: PublisherPreflightProgressStatus): string {
+  const labels: Record<PublisherPreflightProgressStatus, string> = {
+    pending: "Pendiente",
+    "in-progress": "En proceso · verificar",
+    error: "Error · revisar",
+    unprepared: "Flujo no preparado",
+    unknown: "Estado por verificar",
+  };
+  return labels[status];
+}
+
+function preflightFileLabel(status: "available" | "missing" | "changed"): string {
+  const labels = {
+    available: "Disponible",
+    missing: "No disponible",
+    changed: "Modificado",
   };
   return labels[status];
 }
@@ -557,6 +589,14 @@ export function App() {
     .filter((item) => item.lastError)
     .map((item) => [item.videoId, item.lastError!]) ?? []);
   const completedRunItems = publishingRun?.items.filter((item) => item.status === "completed").length ?? 0;
+  const preflight = derivePublisherPreflight({
+    queueReady,
+    queue,
+    schedule,
+    scheduleConfigDirty,
+    publishingRun,
+    connection: publisherConnection,
+  });
 
   return (
     <main className="workspace">
@@ -909,6 +949,57 @@ export function App() {
               </div>
             </section>
           )}
+
+          <section className={`preflight-card ${preflight.state}`} aria-labelledby="preflight-title">
+            <div className="preflight-header">
+              <div>
+                <p className="eyebrow">PRÓXIMO PASO · SOLO LECTURA</p>
+                <h2 id="preflight-title">Comprobación previa</h2>
+                <p>Revisa el siguiente video, su horario local y los requisitos antes de continuar.</p>
+              </div>
+              <span className={`preflight-state-pill ${preflight.state}`} role="status">
+                <span className="state-dot" /> {preflightStatusLabel(preflight.state)}
+              </span>
+            </div>
+
+            <p className="preflight-summary" role="status">{preflight.summary}</p>
+
+            {preflight.nextItem ? (
+              <div className="preflight-next-item">
+                <span className="preflight-position">{String(preflight.nextItem.position).padStart(2, "0")}</span>
+                <div className="preflight-video-info">
+                  <strong title={preflight.nextItem.videoName ?? undefined}>
+                    {preflight.nextItem.videoName ?? "Video sin datos de archivo"}
+                  </strong>
+                  <span>Archivo: {preflightFileLabel(preflight.nextItem.fileStatus)}</span>
+                  <span>Progreso: {preflightProgressLabel(preflight.nextItem.progressStatus)}</span>
+                </div>
+                <div className="preflight-time">
+                  <span>Horario previsto</span>
+                  {preflight.nextItem.scheduledAt && preflight.nextItem.timeZone ? (
+                    <time dateTime={preflight.nextItem.scheduledAt}>
+                      {formatScheduledDate(preflight.nextItem.scheduledAt, preflight.nextItem.timeZone)}
+                    </time>
+                  ) : (
+                    <strong>No disponible</strong>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="preflight-empty">{preflight.summary}</div>
+            )}
+
+            {preflight.warnings.length > 0 && (
+              <ul className="preflight-warnings" aria-label="Requisitos pendientes">
+                {preflight.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>
+            )}
+
+            <div className="privacy-note preflight-privacy-note">
+              <span className="privacy-indicator" aria-hidden="true" />
+              Solo consulta metadatos locales y el estado de conexión. No hace clics, navegación, cargas ni publicaciones.
+            </div>
+          </section>
 
           <section className="browser-card" aria-labelledby="browser-card-title">
             <div className="browser-card-copy">
