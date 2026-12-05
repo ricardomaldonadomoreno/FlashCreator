@@ -9,7 +9,7 @@
     "build": "electron-vite build",
     "preview": "install-electron --no && electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --experimental-strip-types --test src/shared/publisher-connection.test.mjs"
+    "test": "node --experimental-strip-types --test src/shared/publisher-connection.test.mjs src/main/publisher-agent-contract.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
