@@ -4,6 +4,7 @@
   "buildCommand": "pnpm build",
   "outputDirectory": "public",
   "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index" },
     { "source": "/login", "destination": "/index.html" },
     { "source": "/registro", "destination": "/index.html" },
     { "source": "/bandeja", "destination": "/index.html" },
