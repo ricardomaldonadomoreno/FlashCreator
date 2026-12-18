@@ -1,0 +1,335 @@
+import type { Express, NextFunction, Request, Response } from "express";
+import { createClient } from "@supabase/supabase-js";
+import { decryptSecret, encryptSecret } from "./security/crypto";
+import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta";
+
+type Supabase = ReturnType<typeof createClient<any>>;
+type Integration = {
+  owner_id: string;
+  phone_number_id: string | null;
+  waba_id: string | null;
+  meta_access_token_encrypted: string | null;
+  meta_app_secret_encrypted: string | null;
+  webhook_verify_token_hash: string | null;
+  openrouter_api_key_encrypted: string | null;
+  openrouter_model: string | null;
+  assistant_instructions: string;
+};
+
+function adminClient(): Supabase | null {
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  return url && key ? createClient<any>(url, key, { auth: { autoRefreshToken: false, persistSession: false } }) : null;
+}
+
+function jsonError(res: Response, status: number, message: string) {
+  return res.status(status).json({ error: message });
+}
+
+async function requireUser(req: Request, res: Response): Promise<{ id: string; db: Supabase } | null> {
+  const db = adminClient();
+  if (!db) {
+    jsonError(res, 503, "Supabase todavía no está configurado en el servidor.");
+    return null;
+  }
+  const token = req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) {
+    jsonError(res, 401, "Inicia sesión con Supabase para continuar.");
+    return null;
+  }
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data.user) {
+    jsonError(res, 401, "La sesión no es válida o ha expirado.");
+    return null;
+  }
+  return { id: data.user.id, db };
+}
+
+function asText(value: unknown, max = 4000): string | null {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max ? value.trim() : null;
+}
+
+function parseDate(value: unknown): string {
+  const seconds = typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : new Date().toISOString();
+}
+
+function asyncRoute(handler: (req: Request, res: Response) => Promise<unknown>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    void handler(req, res).catch(next);
+  };
+}
+
+async function findIntegration(db: Supabase, phoneNumberId?: string, wabaId?: string) {
+  if (phoneNumberId) {
+    const { data } = await db.from("wa_integrations").select("*").eq("phone_number_id", phoneNumberId).maybeSingle();
+    if (data) return data as Integration;
+  }
+  if (wabaId) {
+    const { data } = await db.from("wa_integrations").select("*").eq("waba_id", wabaId).maybeSingle();
+    if (data) return data as Integration;
+  }
+  return null;
+}
+
+async function saveInboundMessage(db: Supabase, integration: Integration, value: any, message: any, contactName?: string) {
+  const waId = String(message.from ?? message.user_id ?? value.contacts?.[0]?.wa_id ?? "").trim();
+  if (!waId || !message.id) return;
+  const phoneNumberId = String(value.metadata?.phone_number_id ?? integration.phone_number_id);
+  const timestamp = parseDate(message.timestamp);
+  const name = contactName || value.contacts?.find((contact: any) => contact.wa_id === waId)?.profile?.name || "Contacto de WhatsApp";
+  const { data: contact, error: contactError } = await db.from("contacts").upsert({ owner_id: integration.owner_id, wa_id: waId, phone: /^\+?[0-9]{6,20}$/.test(waId) ? waId : null, display_name: name }, { onConflict: "owner_id,wa_id" }).select("id").single();
+  if (contactError || !contact) throw new Error("contact_upsert_failed");
+  const { data: conversation, error: conversationError } = await db.from("conversations").upsert({ owner_id: integration.owner_id, contact_id: contact.id, phone_number_id: phoneNumberId, contact_wa_id: waId }, { onConflict: "owner_id,phone_number_id,contact_wa_id" }).select("id,last_message_at,last_customer_message_at,unread_count").single();
+  if (conversationError || !conversation) throw new Error("conversation_upsert_failed");
+
+  const kind = typeof message.type === "string" ? message.type : "unknown";
+  const body = kind === "text" ? String(message.text?.body ?? "") : `[Mensaje ${kind} no compatible con el MVP]`;
+  const { error: messageError } = await db.from("messages").insert({ owner_id: integration.owner_id, conversation_id: conversation.id, provider_message_id: String(message.id), direction: "inbound", message_type: kind, body, status: "received", sent_at: timestamp, created_at: timestamp });
+  if (messageError?.code === "23505") return;
+  if (messageError) throw new Error("message_insert_failed");
+  const isNewest = !conversation.last_message_at || Date.parse(timestamp) >= Date.parse(conversation.last_message_at);
+  const latestCustomerAt = !conversation.last_customer_message_at || Date.parse(timestamp) > Date.parse(conversation.last_customer_message_at) ? timestamp : conversation.last_customer_message_at;
+  const patch: Record<string, unknown> = { last_customer_message_at: latestCustomerAt, unread_count: Number(conversation.unread_count || 0) + 1 };
+  if (isNewest) Object.assign(patch, { last_message_preview: body, last_message_at: timestamp });
+  const { error: updateError } = await db.from("conversations").update(patch).eq("id", conversation.id).eq("owner_id", integration.owner_id);
+  if (updateError) throw new Error("conversation_update_failed");
+}
+
+async function applyStatus(db: Supabase, integration: Integration, statusEvent: any) {
+  const wamid = String(statusEvent.id ?? "");
+  const next = String(statusEvent.status ?? "") as DeliveryStatus;
+  if (!wamid || !["sent", "delivered", "read", "played", "failed"].includes(next)) return;
+  const { data: message } = await db.from("messages").select("id,status,conversation_id").eq("owner_id", integration.owner_id).eq("provider_message_id", wamid).maybeSingle();
+  if (!message || !canAdvanceStatus(message.status as DeliveryStatus, next)) return;
+  const { error } = await db.from("messages").update({ status: next }).eq("id", message.id).eq("owner_id", integration.owner_id).eq("status", message.status);
+  if (error) throw new Error("message_status_update_failed");
+}
+
+async function processMetaPayload(db: Supabase, integration: Integration, payload: any) {
+  for (const entry of payload.entry ?? []) {
+    for (const change of entry.changes ?? []) {
+      if (change.field !== "messages") continue;
+      const value = change.value ?? {};
+      for (const message of value.messages ?? []) {
+        const matchingContact = value.contacts?.find((contact: any) => contact.wa_id === (message.from ?? message.user_id));
+        await saveInboundMessage(db, integration, value, message, matchingContact?.profile?.name);
+      }
+      for (const status of value.statuses ?? []) await applyStatus(db, integration, status);
+    }
+  }
+}
+
+export function registerApiRoutes(app: Express) {
+  app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+
+  app.get("/api/webhooks/meta", asyncRoute(async (req, res) => {
+    const db = adminClient();
+    const mode = req.query["hub.mode"];
+    const token = req.query["hub.verify_token"];
+    const challenge = req.query["hub.challenge"];
+    if (!db || mode !== "subscribe" || typeof token !== "string" || typeof challenge !== "string") return jsonError(res, 403, "Webhook verification failed.");
+    const { data, error } = await db.from("wa_integrations").select("webhook_verify_token_hash");
+    if (error || !data?.some(row => verifyWebhookToken(token, row.webhook_verify_token_hash))) return jsonError(res, 403, "Webhook verification failed.");
+    return res.status(200).type("text/plain").send(challenge);
+  }));
+
+  app.post("/api/webhooks/meta", asyncRoute(async (req, res) => {
+    const db = adminClient();
+    if (!db || !Buffer.isBuffer(req.body)) return jsonError(res, 503, "Webhook receiver is not configured.");
+    const signature = req.header("x-hub-signature-256");
+    const { data: integrations, error } = await db.from("wa_integrations").select("*");
+    if (error || !integrations?.length) return jsonError(res, 503, "Webhook receiver is not configured.");
+    const integration = (integrations as Integration[]).find(item => {
+      if (!item.meta_app_secret_encrypted) return false;
+      try { return verifyMetaSignature(req.body as Buffer, signature, decryptSecret(item.meta_app_secret_encrypted)); } catch { return false; }
+    });
+    if (!integration) return jsonError(res, 401, "Invalid webhook signature.");
+    let payload: any;
+    try { payload = JSON.parse((req.body as Buffer).toString("utf8")); } catch { return jsonError(res, 400, "Invalid webhook payload."); }
+    if (payload?.object !== "whatsapp_business_account") return jsonError(res, 400, "Unsupported webhook object.");
+    const entries = Array.isArray(payload.entry) ? payload.entry : [];
+    const entryIds = entries.map((entry: any) => String(entry.id ?? "")).filter(Boolean);
+    const phoneIds = entries.flatMap((entry: any) => (entry.changes ?? []).map((change: any) => String(change.value?.metadata?.phone_number_id ?? ""))).filter(Boolean);
+    if ((integration.waba_id && entryIds.some((id: string) => id !== integration.waba_id)) || (integration.phone_number_id && phoneIds.some((id: string) => id !== integration.phone_number_id))) {
+      return jsonError(res, 401, "Webhook does not match the configured WhatsApp number.");
+    }
+    try {
+      await processMetaPayload(db, integration, payload);
+      return res.status(200).json({ received: true });
+    } catch {
+      return jsonError(res, 500, "Webhook processing failed.");
+    }
+  }));
+
+  app.get("/api/settings", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data, error } = await auth.db.from("wa_integrations").select("phone_number_id,waba_id,openrouter_model,assistant_instructions,meta_access_token_encrypted,meta_app_secret_encrypted,webhook_verify_token_hash,openrouter_api_key_encrypted").eq("owner_id", auth.id).maybeSingle();
+    if (error) return jsonError(res, 500, "No se pudo consultar la configuración.");
+    return res.json({
+      configured: Boolean(data), metaConnected: Boolean(data?.phone_number_id && data?.waba_id && data?.meta_access_token_encrypted && data?.meta_app_secret_encrypted && data?.webhook_verify_token_hash),
+      secureStorageReady: /^[0-9a-fA-F]{64}$/.test(process.env.WAASSIST_ENCRYPTION_KEY ?? ""),
+      openRouterConnected: Boolean(data?.openrouter_api_key_encrypted), phoneNumberId: data?.phone_number_id ?? "", wabaId: data?.waba_id ?? "",
+      openRouterModel: data?.openrouter_model ?? "", assistantInstructions: data?.assistant_instructions ?? "",
+    });
+  }));
+
+  app.put("/api/settings", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const submittedPhoneNumberId = asText(req.body?.phoneNumberId, 128);
+    const submittedWabaId = asText(req.body?.wabaId, 128);
+    const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("*").eq("owner_id", auth.id).maybeSingle();
+    if (currentError) return jsonError(res, 500, "No se pudo consultar la configuración.");
+    const accessToken = asText(req.body?.accessToken, 8192);
+    const appSecret = asText(req.body?.appSecret, 2048);
+    const verifyToken = asText(req.body?.verifyToken, 2048);
+    const openrouterApiKey = asText(req.body?.openrouterApiKey, 8192);
+    const openrouterModel = asText(req.body?.openrouterModel, 256);
+    const instructions = asText(req.body?.assistantInstructions, 4000) ?? "Responde en español, con claridad y brevedad. No inventes datos ni prometas acciones que no se hayan confirmado.";
+    const metaAttempted = Boolean(submittedPhoneNumberId || submittedWabaId || accessToken || appSecret || verifyToken || current?.phone_number_id || current?.meta_access_token_encrypted);
+    const phoneNumberId = submittedPhoneNumberId ?? current?.phone_number_id ?? null;
+    const wabaId = submittedWabaId ?? current?.waba_id ?? null;
+    if (metaAttempted && (!phoneNumberId || !wabaId || !(accessToken || current?.meta_access_token_encrypted) || !(appSecret || current?.meta_app_secret_encrypted) || !(verifyToken || current?.webhook_verify_token_hash))) {
+      return jsonError(res, 400, "Para conectar Meta completa Phone Number ID, Business Account ID y sus tres secretos.");
+    }
+    if (openrouterApiKey && !openrouterModel) return jsonError(res, 400, "Indica el ID de modelo de OpenRouter.");
+    if (!metaAttempted && !openrouterApiKey && !current?.openrouter_api_key_encrypted) return jsonError(res, 400, "Completa una integración antes de guardar.");
+    try {
+      const values = {
+        owner_id: auth.id, phone_number_id: phoneNumberId, waba_id: wabaId,
+        meta_access_token_encrypted: accessToken ? encryptSecret(accessToken) : current?.meta_access_token_encrypted ?? null,
+        meta_app_secret_encrypted: appSecret ? encryptSecret(appSecret) : current?.meta_app_secret_encrypted ?? null,
+        webhook_verify_token_hash: verifyToken ? hashVerifyToken(verifyToken) : current?.webhook_verify_token_hash ?? null,
+        openrouter_api_key_encrypted: openrouterApiKey ? encryptSecret(openrouterApiKey) : current?.openrouter_api_key_encrypted ?? null,
+        openrouter_model: openrouterModel ?? current?.openrouter_model ?? null,
+        assistant_instructions: instructions,
+      };
+      const { error } = await auth.db.from("wa_integrations").upsert(values, { onConflict: "owner_id" });
+      if (error) return jsonError(res, 500, error.code === "23505" ? "Ese Phone Number ID ya está conectado." : "No se pudo guardar la configuración.");
+      return res.json({ saved: true });
+    } catch {
+      return jsonError(res, 503, "No se pudo cifrar la configuración; verifica WAASSIST_ENCRYPTION_KEY.");
+    }
+  }));
+
+  app.get("/api/conversations", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: rows, error } = await auth.db.from("conversations").select("id,contact_id,contact_wa_id,last_message_preview,last_message_at,last_customer_message_at,unread_count,contacts(display_name)").eq("owner_id", auth.id).order("last_message_at", { ascending: false }).limit(100);
+    if (error) return jsonError(res, 500, "No se pudo cargar la bandeja.");
+    const ids = (rows ?? []).map(row => row.id);
+    const { data: latestMessages } = ids.length ? await auth.db.from("messages").select("conversation_id,direction").eq("owner_id", auth.id).in("conversation_id", ids).order("created_at", { ascending: false }).limit(1000) : { data: [] };
+    const directionByConversation = new Map<string, string>();
+    for (const message of latestMessages ?? []) if (!directionByConversation.has(message.conversation_id)) directionByConversation.set(message.conversation_id, message.direction);
+    const colors = ["mint", "lavender", "peach", "blue", "yellow"];
+    const conversations = (rows ?? []).map((row, index) => {
+      const contact = Array.isArray(row.contacts) ? row.contacts[0] : row.contacts;
+      const name = contact?.display_name || "Contacto de WhatsApp";
+      const initials = name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toLocaleUpperCase("es") ?? "").join("");
+      return {
+        id: row.id, name, initials, color: colors[index % colors.length], preview: row.last_message_preview || "Sin mensajes",
+        time: row.last_message_at ? new Date(row.last_message_at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "",
+        unread: row.unread_count, lastDirection: directionByConversation.get(row.id) === "outbound" ? "out" : "in",
+        lastCustomerMessageAt: row.last_customer_message_at,
+      };
+    });
+    return res.json({ conversations });
+  }));
+
+  app.get("/api/conversations/:id/messages", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: conversation } = await auth.db.from("conversations").select("id").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
+    const { data, error } = await auth.db.from("messages").select("id,provider_message_id,direction,message_type,body,status,sent_at,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(500);
+    if (error) return jsonError(res, 500, "No se pudieron cargar los mensajes.");
+    return res.json({ messages: (data ?? []).reverse().map(message => ({
+      id: message.id, direction: message.direction === "inbound" ? "in" : "out", text: message.body,
+      time: message.created_at ? new Date(message.created_at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "",
+      status: message.status, createdAt: message.created_at,
+    })) });
+  }));
+
+  app.post("/api/conversations/:id/read", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { error } = await auth.db.from("conversations").update({ unread_count: 0 }).eq("id", req.params.id).eq("owner_id", auth.id);
+    if (error) return jsonError(res, 500, "No se pudo marcar como leído.");
+    return res.json({ updated: true });
+  }));
+
+  app.post("/api/conversations/:id/draft", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: integration } = await auth.db.from("wa_integrations").select("openrouter_api_key_encrypted,openrouter_model,assistant_instructions").eq("owner_id", auth.id).maybeSingle();
+    if (!integration?.openrouter_api_key_encrypted || !integration.openrouter_model) return jsonError(res, 409, "Configura OpenRouter en Ajustes antes de pedir un borrador.");
+    const { data: conversation } = await auth.db.from("conversations").select("id").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
+    const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(30);
+    if (error) return jsonError(res, 500, "No se pudo preparar el contexto.");
+    try {
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST", headers: { Authorization: `Bearer ${decryptSecret(integration.openrouter_api_key_encrypted)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "WA Assist" },
+        body: JSON.stringify({ model: integration.openrouter_model, temperature: 0.5, max_tokens: 500, messages: [
+          { role: "system", content: `${integration.assistant_instructions}\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
+          ...(messages ?? []).reverse().map(message => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
+        ] }),
+      });
+      if (!response.ok) return jsonError(res, 502, `OpenRouter no pudo generar el borrador (HTTP ${response.status}).`);
+      const result: any = await response.json();
+      const draft = result.choices?.[0]?.message?.content;
+      if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "OpenRouter devolvió una respuesta vacía.");
+      return res.json({ draft: draft.trim() });
+    } catch {
+      return jsonError(res, 502, "No se pudo contactar OpenRouter o descifrar la clave.");
+    }
+  }));
+
+  app.post("/api/conversations/:id/send", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const body = asText(req.body?.text, 4096);
+    if (!body) return jsonError(res, 400, "Escribe un mensaje de texto antes de enviarlo.");
+    const { data: conversation } = await auth.db.from("conversations").select("id,contact_wa_id,phone_number_id,last_customer_message_at").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
+    if (!isWithinCustomerCareWindow(conversation.last_customer_message_at)) return jsonError(res, 409, "La ventana de atención de 24 horas venció o no hay mensaje entrante reciente. Se requiere una plantilla aprobada.");
+    const { data: integration } = await auth.db.from("wa_integrations").select("phone_number_id,meta_access_token_encrypted").eq("owner_id", auth.id).maybeSingle();
+    if (!integration?.phone_number_id || !integration.meta_access_token_encrypted) return jsonError(res, 409, "Configura Meta antes de enviar mensajes.");
+    const { data: pending, error: insertError } = await auth.db.from("messages").insert({ owner_id: auth.id, conversation_id: conversation.id, direction: "outbound", message_type: "text", body, status: "pending", created_at: new Date().toISOString() }).select("id").single();
+    if (insertError || !pending) return jsonError(res, 500, "No se pudo registrar el mensaje pendiente.");
+    try {
+      const token = decryptSecret(integration.meta_access_token_encrypted);
+      const version = process.env.META_GRAPH_VERSION || "v25.0";
+      const response = await fetch(`https://graph.facebook.com/${version}/${integration.phone_number_id}/messages`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: conversation.contact_wa_id, type: "text", text: { body } }),
+      });
+      const result: any = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        await auth.db.from("messages").update({ status: "failed" }).eq("id", pending.id).eq("owner_id", auth.id);
+        return jsonError(res, 502, `Meta rechazó el mensaje (HTTP ${response.status}).`);
+      }
+      const wamid = result.messages?.[0]?.id;
+      if (typeof wamid !== "string") {
+        await auth.db.from("messages").update({ status: "failed" }).eq("id", pending.id).eq("owner_id", auth.id);
+        return jsonError(res, 502, "Meta no devolvió el identificador del mensaje.");
+      }
+      const sentAt = new Date().toISOString();
+      const { error: updateError } = await auth.db.from("messages").update({ status: "sent", provider_message_id: wamid, sent_at: sentAt }).eq("id", pending.id).eq("owner_id", auth.id);
+      await auth.db.from("conversations").update({ last_message_preview: body, last_message_at: sentAt }).eq("id", conversation.id).eq("owner_id", auth.id);
+      if (updateError) return jsonError(res, 500, "Meta aceptó el mensaje, pero no se pudo actualizar su estado local.");
+      return res.status(201).json({ sent: true, providerMessageId: wamid, status: "sent" });
+    } catch {
+      await auth.db.from("messages").update({ status: "failed" }).eq("id", pending.id).eq("owner_id", auth.id);
+      return jsonError(res, 502, "No se pudo completar el envío mediante Meta.");
+    }
+  }));
+
+  app.use((error: unknown, _req: Request, res: Response, _next: (error?: unknown) => void) => {
+    if (res.headersSent) return;
+    if (error instanceof SyntaxError) return jsonError(res, 400, "JSON inválido.");
+    return jsonError(res, 500, "Error interno de la API.");
+  });
+}
