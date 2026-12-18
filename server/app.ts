@@ -1,5 +1,5 @@
 import express, { type Express } from "express";
-import { registerApiRoutes } from "./api";
+import { registerApiRoutes } from "./api.js";
 
 export function createApp(app: Express = express()) {
   app.disable("x-powered-by");

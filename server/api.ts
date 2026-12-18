@@ -1,7 +1,7 @@
 import type { Express, NextFunction, Request, Response } from "express";
 import { createClient } from "@supabase/supabase-js";
-import { decryptSecret, encryptSecret } from "./security/crypto";
-import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta";
+import { decryptSecret, encryptSecret } from "./security/crypto.js";
+import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta.js";
 
 type Supabase = ReturnType<typeof createClient<any>>;
 type Integration = {
