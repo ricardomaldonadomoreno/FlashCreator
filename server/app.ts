@@ -1,8 +1,7 @@
-import express from "express";
+import express, { type Express } from "express";
 import { registerApiRoutes } from "./api";
 
-export function createApp() {
-  const app = express();
+export function createApp(app: Express = express()) {
   app.disable("x-powered-by");
   app.post("/api/webhooks/meta", express.raw({ type: "application/json", limit: "4mb" }));
   app.use(express.json({ limit: "1mb" }));
