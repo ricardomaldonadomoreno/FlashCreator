@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { LogOut, MessageCircle, Settings2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -10,6 +10,22 @@ export default function WaAppShell({ children }: Props) {
   const [location] = useLocation();
   const inSettings = location === "/ajustes";
   const liveMode = Boolean(supabase);
+  const [accountLabel, setAccountLabel] = useState("Cuenta privada");
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (active && data.user?.email) setAccountLabel(data.user.email);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setAccountLabel(session?.user.email ?? "Cuenta privada");
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const signOut = async () => {
     if (!supabase) return;
@@ -20,7 +36,7 @@ export default function WaAppShell({ children }: Props) {
   return (
     <div className="wa-app-shell">
       <aside className="wa-rail" aria-label="Navegación principal">
-        <Link href="/" className="wa-brand-mark" aria-label="WA Assist, bandeja">
+          <Link href="/" className="wa-brand-mark" aria-label="FlashCreator, bandeja">
           <span className="wa-brand-icon"><MessageCircle size={21} strokeWidth={2.4} /></span>
           <span className="wa-brand-spark"><Sparkles size={11} /></span>
         </Link>
@@ -29,13 +45,13 @@ export default function WaAppShell({ children }: Props) {
           <Link href="/ajustes" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
         </nav>
         <div className="wa-rail-bottom">
-          <span className="wa-owner-avatar" title={liveMode ? "Cuenta privada" : "Demo"}>{liveMode ? "RM" : "D"}</span>
-          <span className="wa-owner-caption">{liveMode ? "Cuenta privada" : "Cuenta demo"}</span>
+          <span className="wa-owner-avatar" title={liveMode ? accountLabel : "Demo"}>{liveMode ? (accountLabel.slice(0, 2).toUpperCase() || "FC") : "D"}</span>
+          <span className="wa-owner-caption" title={accountLabel}>{liveMode ? accountLabel : "Cuenta demo"}</span>
           {liveMode && <button type="button" className="wa-icon-button" onClick={() => void signOut()} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={15} /></button>}
         </div>
       </aside>
       <main className="wa-page-content">
-        <div className="wa-demo-ribbon"><span className="wa-demo-dot" /> {liveMode ? "Sesión privada de Supabase" : "Vista de demostración"} <span className="wa-demo-separator">·</span> {liveMode ? "Bandeja con datos reales al conectar Meta" : "datos ficticios; conexiones no activas"}</div>
+        <div className="wa-demo-ribbon"><span className="wa-demo-dot" /> {liveMode ? "Sesión privada de FlashCreator" : "Vista de demostración"} <span className="wa-demo-separator">·</span> {liveMode ? "Tus datos están ligados a tu cuenta" : "datos ficticios; conexiones no activas"}</div>
         <div className="wa-page-body">{children}</div>
       </main>
     </div>

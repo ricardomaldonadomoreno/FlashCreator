@@ -76,7 +76,7 @@ export default function Settings() {
             <p>Prepara Meta para recibir y enviar mensajes, y OpenRouter para asistir con borradores. Tú mantienes el control de cada envío.</p>
           </div>
           <div className="wa-setup-progress">
-            <div className={`wa-setup-step ${settings.configured ? "is-active" : "is-current"}`}><span>01</span><div><strong>Almacenamiento</strong><small>{supabase ? "Supabase listo" : "Supabase pendiente"}</small></div></div>
+            <div className={`wa-setup-step ${supabase ? "is-active" : "is-current"}`}><span>01</span><div><strong>Cuenta</strong><small>{supabase ? "Sesión activa" : "Supabase pendiente"}</small></div></div>
             <ChevronRight size={16} className="wa-step-chevron" />
             <div className={`wa-setup-step ${tab === "meta" ? "is-current" : ""}`}><span>02</span><div><strong>WhatsApp</strong><small>Meta Cloud API</small></div></div>
             <ChevronRight size={16} className="wa-step-chevron" />
