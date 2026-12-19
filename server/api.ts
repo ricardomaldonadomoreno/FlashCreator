@@ -52,6 +52,12 @@ function jsonError(res: Response, status: number, message: string) {
   return res.status(status).json({ error: message });
 }
 
+function providerErrorMessage(result: any, status: number): string {
+  const detail = typeof result?.error?.message === "string" ? result.error.message.trim() : "";
+  const code = typeof result?.error?.code === "number" || typeof result?.error?.code === "string" ? ` código ${result.error.code}` : "";
+  return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
+}
+
 async function requireUser(req: Request, res: Response): Promise<{ id: string; db: Supabase } | null> {
   const db = adminClient();
   if (!db) {
@@ -277,7 +283,7 @@ export function registerApiRoutes(app: Express) {
       ] }),
     });
     const result: any = await response.json().catch(() => ({}));
-    if (!response.ok) return jsonError(res, 502, `El proveedor rechazó la solicitud (HTTP ${response.status}).`);
+    if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
     const reply = result.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
     return res.json({ reply: reply.trim() });
@@ -441,8 +447,8 @@ export function registerApiRoutes(app: Express) {
           ...(messages ?? []).reverse().map(message => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
         ] }),
       });
-      if (!response.ok) return jsonError(res, 502, `OpenRouter no pudo generar el borrador (HTTP ${response.status}).`);
-      const result: any = await response.json();
+      const result: any = await response.json().catch(() => ({}));
+      if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const draft = result.choices?.[0]?.message?.content;
       if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "OpenRouter devolvió una respuesta vacía.");
       return res.json({ draft: draft.trim() });
