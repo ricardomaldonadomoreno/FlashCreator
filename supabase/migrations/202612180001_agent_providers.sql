@@ -19,6 +19,7 @@ before update on public.agent_providers
 for each row execute function public.set_updated_at();
 
 grant all on public.agent_providers to service_role;
+revoke all on public.agent_providers from anon, authenticated;
 
 -- Migra la conexión OpenRouter existente sin exponer ni descifrar la clave.
 insert into public.agent_providers (owner_id, provider, label, encrypted_api_key, model, is_active)
