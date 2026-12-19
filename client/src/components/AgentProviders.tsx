@@ -1,0 +1,100 @@
+import { FormEvent, useEffect, useState } from "react";
+import { KeyRound, Plus, Power, Sparkles, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { apiRequest, supabase } from "@/lib/supabase";
+
+type Provider = {
+  id: string;
+  provider: string;
+  label: string;
+  model: string;
+  isActive: boolean;
+  hasApiKey: boolean;
+};
+
+type Props = { locked: boolean };
+
+const providerOptions = [
+  ["openrouter", "OpenRouter"],
+  ["openai", "OpenAI / GPT"],
+  ["anthropic", "Anthropic / Claude"],
+  ["google", "Google / Gemini"],
+  ["freellm", "FreeLLM API"],
+  ["other", "Otro proveedor"],
+] as const;
+
+export default function AgentProviders({ locked }: Props) {
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [showForm, setShowForm] = useState(false);
+  const [loading, setLoading] = useState(Boolean(supabase));
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ provider: "openrouter", label: "", apiKey: "", model: "" });
+
+  const loadProviders = async () => {
+    if (!supabase) return;
+    try {
+      const result = await apiRequest<{ providers: Provider[] }>("/api/providers");
+      setProviders(result.providers);
+    } catch (error) {
+      toast.error("No se pudieron cargar los proveedores", { description: error instanceof Error ? error.message : "Revisa el servidor." });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void loadProviders(); }, []);
+
+  const addProvider = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const result = await apiRequest<{ provider: Provider }>("/api/providers", {
+        method: "POST",
+        body: JSON.stringify({ ...form, isActive: providers.length === 0 }),
+      });
+      setProviders(current => [result.provider, ...current.map(item => ({ ...item, isActive: result.provider.isActive ? false : item.isActive }))]);
+      setForm({ provider: "openrouter", label: "", apiKey: "", model: "" });
+      setShowForm(false);
+      toast.success("Proveedor guardado", { description: "La API key quedó cifrada y no volverá a mostrarse." });
+    } catch (error) {
+      toast.error("No se pudo guardar el proveedor", { description: error instanceof Error ? error.message : "Verifica la configuración." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const activate = async (provider: Provider) => {
+    try {
+      const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ isActive: true }) });
+      setProviders(current => current.map(item => ({ ...item, isActive: item.id === result.provider.id })));
+      toast.success("Agente activo", { description: `${provider.label} será utilizado para los borradores.` });
+    } catch (error) {
+      toast.error("No se pudo activar el proveedor", { description: error instanceof Error ? error.message : "Verifica el servidor." });
+    }
+  };
+
+  const remove = async (provider: Provider) => {
+    if (!window.confirm(`¿Eliminar ${provider.label}?`)) return;
+    try {
+      await apiRequest(`/api/providers/${provider.id}`, { method: "DELETE" });
+      setProviders(current => current.filter(item => item.id !== provider.id));
+      toast.success("Proveedor eliminado");
+    } catch (error) {
+      toast.error("No se pudo eliminar el proveedor", { description: error instanceof Error ? error.message : "Verifica el servidor." });
+    }
+  };
+
+  return (
+    <>
+      <section className="wa-connection-card" aria-label="Conexiones de agentes de IA">
+        <div className="wa-card-heading"><div className="wa-provider-icon wa-openrouter-provider"><Sparkles size={20} /></div><div><h2>Parte 1 · Conexión del agente</h2><p>Administra tus proveedores y activa uno para preparar respuestas.</p></div><span className="wa-connection-badge"><i /> {providers.some(provider => provider.isActive) ? "Activo" : "Pendiente"}</span></div>
+        <div className="wa-provider-callout wa-ai-callout"><KeyRound size={16} /><span>Las API keys se cifran en el servidor. Después de guardar, la clave queda activa en segundo plano y nunca vuelve a mostrarse.</span></div>
+        {loading ? <p className="wa-field-hint">Cargando proveedores…</p> : providers.length === 0 ? <p className="wa-field-hint">Todavía no tienes proveedores configurados.</p> : <div className="wa-provider-list">{providers.map(provider => <div className={`wa-provider-row ${provider.isActive ? "is-active" : ""}`} key={provider.id}><div><strong>{provider.label}</strong><small>{providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider} · {provider.model || "Modelo pendiente"}</small><span>API key guardada · cifrada</span></div><div className="wa-card-actions"><span className={provider.isActive ? "wa-status-connected" : "wa-status-pending"}>{provider.isActive ? "Activo" : "Inactivo"}</span>{!provider.isActive && <button type="button" className="wa-secondary-button" onClick={() => void activate(provider)} disabled={locked}><Power size={14} /> Activar</button>}<button type="button" className="wa-icon-button" onClick={() => void remove(provider)} disabled={locked} title="Eliminar proveedor" aria-label={`Eliminar ${provider.label}`}><Trash2 size={15} /></button></div></div>)}</div>}
+        <div className="wa-card-actions"><button type="button" className="wa-primary-button" onClick={() => setShowForm(current => !current)} disabled={locked}><Plus size={15} /> {showForm ? "Cancelar" : "Agregar proveedor"}</button></div>
+        {showForm && <form onSubmit={addProvider} className="wa-provider-add-form"><div className="wa-form-grid wa-openrouter-fields"><label className="wa-form-field"><span className="wa-field-label">Proveedor</span><select value={form.provider} onChange={event => setForm(current => ({ ...current, provider: event.target.value }))}>{providerOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label className="wa-form-field"><span className="wa-field-label">Nombre de la conexión</span><input required value={form.label} onChange={event => setForm(current => ({ ...current, label: event.target.value }))} placeholder="Ej. OpenRouter ventas" /></label><label className="wa-form-field"><span className="wa-field-label">API key</span><input required type="password" autoComplete="new-password" value={form.apiKey} onChange={event => setForm(current => ({ ...current, apiKey: event.target.value }))} placeholder="Pega la clave del proveedor" /></label><label className="wa-form-field"><span className="wa-field-label">ID del modelo <small>(opcional)</small></span><input value={form.model} onChange={event => setForm(current => ({ ...current, model: event.target.value }))} placeholder="provider/model" /></label></div><button type="submit" className="wa-primary-button" disabled={saving}>{saving ? "Guardando…" : "Guardar proveedor"}</button></form>}
+        <div className="wa-disabled-reason">Puedes guardar varias conexiones. Solo una queda activa como agente principal.</div>
+      </section>
+      <section className="wa-connection-card" aria-label="Base de conocimiento pendiente"><div className="wa-card-heading"><div className="wa-provider-icon"><Sparkles size={20} /></div><div><h2>Parte 2 · Base de conocimiento</h2><p>Próximamente: información del negocio, documentos, imágenes y reglas de atención.</p></div><span className="wa-connection-badge"><i /> Próximamente</span></div></section>
+    </>
+  );
+}

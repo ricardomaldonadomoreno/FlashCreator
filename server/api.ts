@@ -15,6 +15,17 @@ type Integration = {
   openrouter_model: string | null;
   assistant_instructions: string;
 };
+type AgentProvider = {
+  id: string;
+  owner_id: string;
+  provider: string;
+  label: string;
+  encrypted_api_key: string;
+  model: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
 
 function adminClient(): Supabase | null {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -47,6 +58,10 @@ async function requireUser(req: Request, res: Response): Promise<{ id: string; d
 
 function asText(value: unknown, max = 4000): string | null {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max ? value.trim() : null;
+}
+
+function providerView(row: AgentProvider) {
+  return { id: row.id, provider: row.provider, label: row.label, model: row.model ?? "", isActive: row.is_active, hasApiKey: Boolean(row.encrypted_api_key), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
 function parseDate(value: unknown): string {
@@ -122,6 +137,60 @@ async function processMetaPayload(db: Supabase, integration: Integration, payloa
 
 export function registerApiRoutes(app: Express) {
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+
+  app.get("/api/providers", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data, error } = await auth.db.from("agent_providers").select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").eq("owner_id", auth.id).order("created_at", { ascending: false });
+    if (error) return jsonError(res, 500, "No se pudieron cargar los proveedores.");
+    return res.json({ providers: (data as AgentProvider[] ?? []).map(providerView) });
+  }));
+
+  app.post("/api/providers", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const provider = asText(req.body?.provider, 64)?.toLowerCase();
+    const label = asText(req.body?.label, 120);
+    const apiKey = asText(req.body?.apiKey, 8192);
+    const model = asText(req.body?.model, 256);
+    const activate = req.body?.isActive !== false;
+    if (!provider || !label || !apiKey) return jsonError(res, 400, "Completa el proveedor, nombre y API key.");
+    try {
+      if (activate) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
+      const { data, error } = await auth.db.from("agent_providers").insert({ owner_id: auth.id, provider, label, encrypted_api_key: encryptSecret(apiKey), model, is_active: activate }).select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").single();
+      if (error || !data) return jsonError(res, 500, "No se pudo guardar el proveedor.");
+      return res.status(201).json({ provider: providerView(data as AgentProvider) });
+    } catch {
+      return jsonError(res, 503, "No se pudo cifrar la API key; verifica WAASSIST_ENCRYPTION_KEY.");
+    }
+  }));
+
+  app.patch("/api/providers/:id", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: existing } = await auth.db.from("agent_providers").select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    if (!existing) return jsonError(res, 404, "No se encontró el proveedor.");
+    if (req.body?.isActive === true) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
+    const patch: Record<string, unknown> = {};
+    const label = asText(req.body?.label, 120);
+    const model = asText(req.body?.model, 256);
+    const apiKey = asText(req.body?.apiKey, 8192);
+    if (label) patch.label = label;
+    if (model !== null) patch.model = model;
+    if (apiKey) patch.encrypted_api_key = encryptSecret(apiKey);
+    if (typeof req.body?.isActive === "boolean") patch.is_active = req.body.isActive;
+    const { data, error } = await auth.db.from("agent_providers").update(patch).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").single();
+    if (error || !data) return jsonError(res, 500, "No se pudo actualizar el proveedor.");
+    return res.json({ provider: providerView(data as AgentProvider) });
+  }));
+
+  app.delete("/api/providers/:id", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { error } = await auth.db.from("agent_providers").delete().eq("id", req.params.id).eq("owner_id", auth.id);
+    if (error) return jsonError(res, 500, "No se pudo eliminar el proveedor.");
+    return res.status(204).send();
+  }));
 
   app.get("/api/webhooks/meta", asyncRoute(async (req, res) => {
     const db = adminClient();
@@ -262,17 +331,19 @@ export function registerApiRoutes(app: Express) {
   app.post("/api/conversations/:id/draft", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const { data: integration } = await auth.db.from("wa_integrations").select("openrouter_api_key_encrypted,openrouter_model,assistant_instructions").eq("owner_id", auth.id).maybeSingle();
-    if (!integration?.openrouter_api_key_encrypted || !integration.openrouter_model) return jsonError(res, 409, "Configura OpenRouter en Ajustes antes de pedir un borrador.");
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
+    const { data: integration } = await auth.db.from("wa_integrations").select("assistant_instructions").eq("owner_id", auth.id).maybeSingle();
+    if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Configura un proveedor activo y un ID de modelo en Agente antes de pedir un borrador.");
+    if (provider.provider !== "openrouter") return jsonError(res, 409, "Este proveedor ya está guardado, pero su adaptador de borradores todavía está en preparación.");
     const { data: conversation } = await auth.db.from("conversations").select("id").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
     if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
     const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(30);
     if (error) return jsonError(res, 500, "No se pudo preparar el contexto.");
     try {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST", headers: { Authorization: `Bearer ${decryptSecret(integration.openrouter_api_key_encrypted)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "WA Assist" },
-        body: JSON.stringify({ model: integration.openrouter_model, temperature: 0.5, max_tokens: 500, messages: [
-          { role: "system", content: `${integration.assistant_instructions}\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
+        method: "POST", headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "WA Assist" },
+        body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 500, messages: [
+          { role: "system", content: `${integration?.assistant_instructions ?? "Responde en español, con claridad y brevedad."}\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
           ...(messages ?? []).reverse().map(message => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
         ] }),
       });
