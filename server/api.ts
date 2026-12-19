@@ -194,7 +194,6 @@ export function registerApiRoutes(app: Express) {
     if (metaAttempted && (!phoneNumberId || !wabaId || !(accessToken || current?.meta_access_token_encrypted) || !(appSecret || current?.meta_app_secret_encrypted) || !(verifyToken || current?.webhook_verify_token_hash))) {
       return jsonError(res, 400, "Para conectar Meta completa Phone Number ID, Business Account ID y sus tres secretos.");
     }
-    if (openrouterApiKey && !openrouterModel) return jsonError(res, 400, "Indica el ID de modelo de OpenRouter.");
     if (!metaAttempted && !openrouterApiKey && !current?.openrouter_api_key_encrypted) return jsonError(res, 400, "Completa una integración antes de guardar.");
     try {
       const values = {
