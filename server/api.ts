@@ -190,6 +190,27 @@ export function registerApiRoutes(app: Express) {
     }
   }));
 
+  app.get("/api/providers/:id/models", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    if (!provider) return jsonError(res, 404, "No se encontró el proveedor.");
+    if (provider.provider !== "openrouter") return jsonError(res, 409, "La consulta de modelos todavía está disponible para OpenRouter.");
+    if (!provider.encrypted_api_key) return jsonError(res, 409, "Este proveedor no tiene una API key guardada.");
+    try {
+      const response = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}` } });
+      const result: any = await response.json().catch(() => ({}));
+      if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
+      const models = Array.isArray(result.data) ? result.data
+        .filter((model: any) => typeof model?.id === "string")
+        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null }))
+        .slice(0, 1000) : [];
+      return res.json({ models });
+    } catch {
+      return jsonError(res, 502, "No se pudo consultar la lista de modelos de OpenRouter.");
+    }
+  }));
+
   app.patch("/api/providers/:id", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;

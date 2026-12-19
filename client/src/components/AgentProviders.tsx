@@ -1,10 +1,11 @@
-import { FormEvent, useEffect, useState } from "react";
-import { Edit3, KeyRound, Plus, Power, Sparkles, Trash2 } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Edit3, KeyRound, Plus, Power, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 
 type Provider = { id: string; provider: string; label: string; model: string; isActive: boolean; hasApiKey: boolean };
+type ModelOption = { id: string; name: string; contextLength: number | null };
 type Props = { locked: boolean };
 const providerOptions = [["openrouter", "OpenRouter"], ["openai", "OpenAI / GPT"], ["anthropic", "Anthropic / Claude"], ["google", "Google / Gemini"], ["freellm", "FreeLLM API"], ["other", "Otro proveedor"]] as const;
 
@@ -13,6 +14,9 @@ export default function AgentProviders({ locked }: Props) {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [editModel, setEditModel] = useState("");
+  const [modelSearch, setModelSearch] = useState("");
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({ provider: "openrouter", label: "", apiKey: "", model: "" });
@@ -28,6 +32,35 @@ export default function AgentProviders({ locked }: Props) {
   };
   useEffect(() => { void loadProviders(); }, []);
 
+  const loadModels = async (provider: Provider) => {
+    if (provider.provider !== "openrouter") {
+      toast.info("La lista automática está disponible por ahora para OpenRouter.");
+      return;
+    }
+    setLoadingModels(true);
+    try {
+      const result = await apiRequest<{ models: ModelOption[] }>(`/api/providers/${provider.id}/models`);
+      setModels(result.models);
+      toast.success(`${result.models.length} modelos disponibles`);
+    } catch (error) {
+      toast.error("No se pudo cargar la lista de modelos", { description: error instanceof Error ? error.message : "Revisa la API key." });
+    } finally { setLoadingModels(false); }
+  };
+
+  const openModelEditor = (provider: Provider) => {
+    setEditingId(provider.id);
+    setEditModel(provider.model);
+    setModelSearch("");
+    setModels([]);
+    void loadModels(provider);
+  };
+
+  const filteredModels = useMemo(() => {
+    const query = modelSearch.trim().toLowerCase();
+    if (!query) return models;
+    return models.filter(model => `${model.id} ${model.name}`.toLowerCase().includes(query));
+  }, [models, modelSearch]);
+
   const addProvider = async (event: FormEvent) => {
     event.preventDefault(); setSaving(true);
     try {
@@ -40,7 +73,7 @@ export default function AgentProviders({ locked }: Props) {
   };
 
   const saveModel = async (provider: Provider) => {
-    if (!editModel.trim()) { toast.error("Escribe un ID de modelo"); return; }
+    if (!editModel.trim()) { toast.error("Selecciona o escribe un ID de modelo"); return; }
     try {
       const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ model: editModel.trim() }) });
       setProviders(current => current.map(item => item.id === result.provider.id ? result.provider : item)); setEditingId("");
@@ -66,7 +99,7 @@ export default function AgentProviders({ locked }: Props) {
     <section className="wa-connection-card" aria-label="Conexiones de agentes de IA">
       <div className="wa-card-heading"><div className="wa-provider-icon wa-openrouter-provider"><Sparkles size={20} /></div><div><h2>Parte 1 · Conexión del agente</h2><p>Administra tus proveedores y activa uno para preparar respuestas.</p></div><span className="wa-connection-badge"><i /> {providers.some(provider => provider.isActive) ? "Activo" : "Pendiente"}</span></div>
       <div className="wa-provider-callout wa-ai-callout"><KeyRound size={16} /><span>Las API keys se cifran en el servidor. Después de guardar, la clave queda activa en segundo plano y nunca vuelve a mostrarse.</span></div>
-      {loading ? <p className="wa-field-hint">Cargando proveedores…</p> : providers.length === 0 ? <p className="wa-field-hint">Todavía no tienes proveedores configurados.</p> : <div className="wa-provider-list">{providers.map(provider => <div className={`wa-provider-row ${provider.isActive ? "is-active" : ""}`} key={provider.id}><div><strong>{provider.label}</strong><small>{providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider} · {provider.model || "Modelo pendiente"}</small><span>API key guardada · cifrada</span>{editingId === provider.id && <div className="wa-provider-edit"><input value={editModel} onChange={event => setEditModel(event.target.value)} placeholder="provider/model" aria-label="ID del modelo" /><button type="button" className="wa-primary-button" onClick={() => void saveModel(provider)}>Guardar modelo</button></div>}</div><div className="wa-card-actions"><span className={provider.isActive ? "wa-status-connected" : "wa-status-pending"}>{provider.isActive ? "Activo" : "Inactivo"}</span>{!provider.isActive && <button type="button" className="wa-secondary-button" onClick={() => void activate(provider)} disabled={locked}><Power size={14} /> Activar</button>}<button type="button" className="wa-secondary-button" onClick={() => { setEditingId(provider.id); setEditModel(provider.model); }} disabled={locked}><Edit3 size={14} /> {provider.model ? "Editar modelo" : "Configurar modelo"}</button><button type="button" className="wa-icon-button" onClick={() => void remove(provider)} disabled={locked} title="Eliminar proveedor" aria-label={`Eliminar ${provider.label}`}><Trash2 size={15} /></button></div></div>)}</div>}
+      {loading ? <p className="wa-field-hint">Cargando proveedores…</p> : providers.length === 0 ? <p className="wa-field-hint">Todavía no tienes proveedores configurados.</p> : <div className="wa-provider-list">{providers.map(provider => <div className={`wa-provider-row ${provider.isActive ? "is-active" : ""}`} key={provider.id}><div><strong>{provider.label}</strong><small>{providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider} · {provider.model || "Modelo pendiente"}</small><span>API key guardada · cifrada</span>{editingId === provider.id && <div className="wa-provider-edit"><div className="wa-provider-model-tools"><input value={modelSearch} onChange={event => setModelSearch(event.target.value)} placeholder="Buscar modelo por nombre o ID" aria-label="Buscar modelo" /><button type="button" className="wa-secondary-button" onClick={() => void loadModels(provider)} disabled={loadingModels}><RefreshCw size={13} /> {loadingModels ? "Cargando…" : "Actualizar lista"}</button></div><select value={editModel} onChange={event => setEditModel(event.target.value)} aria-label="Seleccionar ID del modelo"><option value="">Selecciona un modelo disponible</option>{filteredModels.map(model => <option value={model.id} key={model.id}>{model.name} · {model.id}</option>)}</select><input value={editModel} onChange={event => setEditModel(event.target.value)} placeholder="También puedes escribir el ID exacto" aria-label="ID del modelo" /><button type="button" className="wa-primary-button" onClick={() => void saveModel(provider)}>Guardar modelo</button>{models.length > 0 && <small>{filteredModels.length} modelos mostrados de {models.length}. Si no aparece uno, usa su ID exacto en el campo inferior.</small>}</div>}</div><div className="wa-card-actions"><span className={provider.isActive ? "wa-status-connected" : "wa-status-pending"}>{provider.isActive ? "Activo" : "Inactivo"}</span>{!provider.isActive && <button type="button" className="wa-secondary-button" onClick={() => void activate(provider)} disabled={locked}><Power size={14} /> Activar</button>}<button type="button" className="wa-secondary-button" onClick={() => openModelEditor(provider)} disabled={locked}><Edit3 size={14} /> {provider.model ? "Cambiar modelo" : "Seleccionar modelo"}</button><button type="button" className="wa-icon-button" onClick={() => void remove(provider)} disabled={locked} title="Eliminar proveedor" aria-label={`Eliminar ${provider.label}`}><Trash2 size={15} /></button></div></div>)}</div>}
       <div className="wa-card-actions"><button type="button" className="wa-primary-button" onClick={() => setShowForm(current => !current)} disabled={locked}><Plus size={15} /> {showForm ? "Cancelar" : "Agregar proveedor"}</button><Link href="/prueba-agente" className="wa-secondary-button"><Sparkles size={14} /> Probar agente</Link></div>
       {showForm && <form onSubmit={addProvider} className="wa-provider-add-form"><div className="wa-form-grid wa-openrouter-fields"><label className="wa-form-field"><span className="wa-field-label">Proveedor</span><select value={form.provider} onChange={event => setForm(current => ({ ...current, provider: event.target.value }))}>{providerOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label><label className="wa-form-field"><span className="wa-field-label">Nombre de la conexión</span><input required value={form.label} onChange={event => setForm(current => ({ ...current, label: event.target.value }))} placeholder="Ej. OpenRouter ventas" /></label><label className="wa-form-field"><span className="wa-field-label">API key</span><input required type="password" autoComplete="new-password" value={form.apiKey} onChange={event => setForm(current => ({ ...current, apiKey: event.target.value }))} placeholder="Pega la clave del proveedor" /></label><label className="wa-form-field"><span className="wa-field-label">ID del modelo <small>(opcional)</small></span><input value={form.model} onChange={event => setForm(current => ({ ...current, model: event.target.value }))} placeholder="provider/model" /></label></div><button type="submit" className="wa-primary-button" disabled={saving}>{saving ? "Guardando…" : "Guardar proveedor"}</button></form>}
       <div className="wa-disabled-reason">Puedes guardar varias conexiones. Solo una queda activa como agente principal.</div>
