@@ -17,7 +17,7 @@ type Integration = {
 };
 
 function adminClient(): Supabase | null {
-  const url = process.env.SUPABASE_URL;
+  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   return url && key ? createClient<any>(url, key, { auth: { autoRefreshToken: false, persistSession: false } }) : null;
 }
