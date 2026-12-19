@@ -89,7 +89,7 @@ export default function Settings() {
 
           <div className="wa-settings-tabs" role="tablist" aria-label="Integraciones">
             <button type="button" role="tab" aria-selected={tab === "meta"} className={tab === "meta" ? "is-active" : ""} onClick={() => setTab("meta")}><MessageCircle size={17} /> Meta WhatsApp <span className={settings.metaConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.metaConnected ? "Conectado" : "Pendiente"}</span></button>
-            <button type="button" role="tab" aria-selected={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => setTab("openrouter")}><Sparkles size={17} /> OpenRouter <span className={settings.openRouterConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.openRouterConnected ? "Conectado" : "Pendiente"}</span></button>
+            <button type="button" role="tab" aria-selected={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => setTab("openrouter")}><Sparkles size={17} /> Agente <span className={settings.openRouterConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.openRouterConnected ? "Conectado" : "Pendiente"}</span></button>
           </div>
           {tab === "meta" ? <form onSubmit={event => save(event, "meta")}>
             <section className="wa-connection-card" aria-label="Configuración de Meta WhatsApp">
