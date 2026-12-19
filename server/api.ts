@@ -254,6 +254,35 @@ export function registerApiRoutes(app: Express) {
     return res.status(204).send();
   }));
 
+  app.post("/api/agent-test", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const message = asText(req.body?.message, 4000);
+    const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
+    if (!message) return jsonError(res, 400, "Escribe un mensaje para probar el agente.");
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
+    const [{ data: config }, { data: products }] = await Promise.all([
+      auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
+      auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
+    ]);
+    if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
+    if (provider.provider !== "openrouter") return jsonError(res, 409, "El chat de prueba para este proveedor todavía está en preparación.");
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" },
+      body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 700, messages: [
+        { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map(product => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
+        ...history,
+        { role: "user", content: message },
+      ] }),
+    });
+    const result: any = await response.json().catch(() => ({}));
+    if (!response.ok) return jsonError(res, 502, `El proveedor rechazó la solicitud (HTTP ${response.status}).`);
+    const reply = result.choices?.[0]?.message?.content;
+    if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
+    return res.json({ reply: reply.trim() });
+  }));
+
   app.get("/api/webhooks/meta", asyncRoute(async (req, res) => {
     const db = adminClient();
     const mode = req.query["hub.mode"];

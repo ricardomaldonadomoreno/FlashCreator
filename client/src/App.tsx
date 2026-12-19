@@ -5,6 +5,7 @@ import Home from "@/pages/Home";
 import Settings from "@/pages/Settings";
 import Landing from "@/pages/Landing";
 import AuthPage from "@/pages/AuthPage";
+import AgentTest from "@/pages/AgentTest";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AuthGate from "./components/AuthGate";
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/registro"><AuthPage mode="signup" /></Route>
       <Route path="/bandeja"><AuthGate><Home /></AuthGate></Route>
       <Route path="/ajustes"><AuthGate><Settings /></AuthGate></Route>
+      <Route path="/prueba-agente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
