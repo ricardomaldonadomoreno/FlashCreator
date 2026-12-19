@@ -203,7 +203,8 @@ export function registerApiRoutes(app: Express) {
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const models = Array.isArray(result.data) ? result.data
         .filter((model: any) => typeof model?.id === "string")
-        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null }))
+        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null, isFree: Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 }))
+        .sort((left: any, right: any) => Number(right.isFree) - Number(left.isFree) || left.name.localeCompare(right.name, "es"))
         .slice(0, 1000) : [];
       return res.json({ models });
     } catch {
