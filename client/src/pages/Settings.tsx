@@ -4,9 +4,10 @@ import { ArrowLeft, ArrowUpRight, Check, ChevronRight, CircleAlert, ExternalLink
 import { toast } from "sonner";
 import WaAppShell from "@/components/WaAppShell";
 import AgentProviders from "@/components/AgentProviders";
+import AgentKnowledge from "@/components/AgentKnowledge";
 import { apiRequest, supabase } from "@/lib/supabase";
 
-type SetupTab = "meta" | "openrouter";
+type SetupTab = "meta" | "openrouter" | "knowledge";
 type SettingsResponse = { configured: boolean; secureStorageReady: boolean; metaConnected: boolean; openRouterConnected: boolean; phoneNumberId: string; wabaId: string; openRouterModel: string; assistantInstructions: string };
 const emptySettings: SettingsResponse = { configured: false, secureStorageReady: false, metaConnected: false, openRouterConnected: false, phoneNumberId: "", wabaId: "", openRouterModel: "", assistantInstructions: "" };
 
@@ -31,7 +32,7 @@ export default function Settings() {
 
   const webhookUrl = useMemo(() => `${window.location.origin}/api/webhooks/meta`, []);
 
-  const save = async (event: FormEvent, provider: SetupTab) => {
+  const save = async (event: FormEvent, provider: "meta" | "openrouter") => {
     event.preventDefault();
     if (!supabase) {
       toast.error("Supabase no está configurado", { description: "Añade las variables públicas y privadas indicadas en .env.example." });
@@ -91,6 +92,7 @@ export default function Settings() {
           <div className="wa-settings-tabs" role="tablist" aria-label="Integraciones">
             <button type="button" role="tab" aria-selected={tab === "meta"} className={tab === "meta" ? "is-active" : ""} onClick={() => setTab("meta")}><MessageCircle size={17} /> Meta WhatsApp <span className={settings.metaConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.metaConnected ? "Conectado" : "Pendiente"}</span></button>
             <button type="button" role="tab" aria-selected={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => setTab("openrouter")}><Sparkles size={17} /> Agente <span className={settings.openRouterConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.openRouterConnected ? "Conectado" : "Pendiente"}</span></button>
+            <button type="button" role="tab" aria-selected={tab === "knowledge"} className={tab === "knowledge" ? "is-active" : ""} onClick={() => setTab("knowledge")}><span aria-hidden="true">▤</span> Conocimiento</button>
           </div>
           {tab === "meta" ? <form onSubmit={event => save(event, "meta")}>
             <section className="wa-connection-card" aria-label="Configuración de Meta WhatsApp">
@@ -108,7 +110,7 @@ export default function Settings() {
               <div className="wa-card-actions"><a className="wa-secondary-button wa-external-link" href="https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started" target="_blank" rel="noreferrer">Guía de configuración <ExternalLink size={14} /></a><button type="submit" className="wa-primary-button" disabled={saving || locked}><KeyRound size={15} /> {saving ? "Guardando…" : settings.metaConnected ? "Actualizar conexión" : "Guardar conexión Meta"}</button></div>
               <div className="wa-disabled-reason">{settings.metaConnected ? "Los campos secretos vacíos conservan el valor cifrado existente." : "Completa los cinco campos antes de guardar la conexión."}</div>
             </section>
-          </form> : <AgentProviders locked={locked} />}
+          </form> : tab === "openrouter" ? <AgentProviders locked={locked} /> : <AgentKnowledge />}
           <div className="wa-security-footnote"><LockKeyhole size={15} /><span>Las claves nunca se incluirán en el código del navegador, en Git ni en respuestas del servidor.</span></div>
         </div>
       </div>

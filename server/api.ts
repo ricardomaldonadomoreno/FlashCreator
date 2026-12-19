@@ -26,6 +26,21 @@ type AgentProvider = {
   created_at: string;
   updated_at: string;
 };
+type AgentProduct = {
+  id: string;
+  owner_id: string;
+  position: number;
+  title: string;
+  keywords: string;
+  description: string;
+  price: string;
+  currency: string;
+  product_type: string;
+  web_url: string;
+  availability: string;
+  extra_details: string;
+  is_active: boolean;
+};
 
 function adminClient(): Supabase | null {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -62,6 +77,10 @@ function asText(value: unknown, max = 4000): string | null {
 
 function providerView(row: AgentProvider) {
   return { id: row.id, provider: row.provider, label: row.label, model: row.model ?? "", isActive: row.is_active, hasApiKey: Boolean(row.encrypted_api_key), createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+function productView(row: AgentProduct) {
+  return { id: row.id, position: row.position, title: row.title, keywords: row.keywords, description: row.description, price: row.price, currency: row.currency, productType: row.product_type, webUrl: row.web_url, availability: row.availability, extraDetails: row.extra_details, isActive: row.is_active };
 }
 
 function parseDate(value: unknown): string {
@@ -189,6 +208,49 @@ export function registerApiRoutes(app: Express) {
     if (!auth) return;
     const { error } = await auth.db.from("agent_providers").delete().eq("id", req.params.id).eq("owner_id", auth.id);
     if (error) return jsonError(res, 500, "No se pudo eliminar el proveedor.");
+    return res.status(204).send();
+  }));
+
+  app.get("/api/agent-config", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const [{ data: config }, { data: products, error }] = await Promise.all([
+      auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
+      auth.db.from("agent_products").select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active").eq("owner_id", auth.id).order("position", { ascending: true }),
+    ]);
+    if (error) return jsonError(res, 500, "No se pudo cargar el conocimiento del agente.");
+    return res.json({ agentInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", products: (products as AgentProduct[] ?? []).map(productView) });
+  }));
+
+  app.put("/api/agent-config", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const agentInstructions = typeof req.body?.agentInstructions === "string" ? req.body.agentInstructions.slice(0, 12000) : "";
+    const generalKnowledge = typeof req.body?.generalKnowledge === "string" ? req.body.generalKnowledge.slice(0, 30000) : "";
+    const { error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, agent_instructions: agentInstructions, general_knowledge: generalKnowledge }, { onConflict: "owner_id" });
+    if (error) return jsonError(res, 500, "No se pudo guardar la configuración del agente.");
+    return res.json({ saved: true });
+  }));
+
+  app.put("/api/agent-products/:position", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const position = Number(req.params.position);
+    if (!Number.isInteger(position) || position < 1 || position > 3) return jsonError(res, 400, "La posición del producto debe estar entre 1 y 3.");
+    const text = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
+    const values = { owner_id: auth.id, position, title: text(req.body?.title, 160), keywords: text(req.body?.keywords, 500), description: text(req.body?.description, 4000), price: text(req.body?.price, 80), currency: text(req.body?.currency, 12) || "USD", product_type: text(req.body?.productType, 80) || "Producto", web_url: text(req.body?.webUrl, 1000), availability: text(req.body?.availability, 500), extra_details: text(req.body?.extraDetails, 4000), is_active: req.body?.isActive !== false };
+    if (!values.title) return jsonError(res, 400, "El producto necesita un título.");
+    const { data, error } = await auth.db.from("agent_products").upsert(values, { onConflict: "owner_id,position" }).select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active").single();
+    if (error || !data) return jsonError(res, 500, "No se pudo guardar el producto.");
+    return res.json({ product: productView(data as AgentProduct) });
+  }));
+
+  app.delete("/api/agent-products/:position", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const position = Number(req.params.position);
+    const { error } = await auth.db.from("agent_products").delete().eq("owner_id", auth.id).eq("position", position);
+    if (error) return jsonError(res, 500, "No se pudo eliminar el producto.");
     return res.status(204).send();
   }));
 
@@ -332,7 +394,10 @@ export function registerApiRoutes(app: Express) {
     const auth = await requireUser(req, res);
     if (!auth) return;
     const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
-    const { data: integration } = await auth.db.from("wa_integrations").select("assistant_instructions").eq("owner_id", auth.id).maybeSingle();
+    const [{ data: config }, { data: products }] = await Promise.all([
+      auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
+      auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
+    ]);
     if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Configura un proveedor activo y un ID de modelo en Agente antes de pedir un borrador.");
     if (provider.provider !== "openrouter") return jsonError(res, 409, "Este proveedor ya está guardado, pero su adaptador de borradores todavía está en preparación.");
     const { data: conversation } = await auth.db.from("conversations").select("id").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
@@ -343,7 +408,7 @@ export function registerApiRoutes(app: Express) {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "WA Assist" },
         body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 500, messages: [
-          { role: "system", content: `${integration?.assistant_instructions ?? "Responde en español, con claridad y brevedad."}\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
+          { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map(product => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
           ...(messages ?? []).reverse().map(message => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
         ] }),
       });
