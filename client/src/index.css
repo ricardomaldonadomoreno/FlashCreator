@@ -583,3 +583,22 @@ a { color: inherit; text-decoration: none; }
   .wa-agent-test-composer input { width: 100%; }
   .wa-agent-test-composer .wa-primary-button { width: 100%; }
 }
+
+.wa-provider-list { display: flex; flex-direction: column; gap: 8px; margin-top: 13px; }
+.wa-provider-row { display: flex; min-width: 0; align-items: center; gap: 12px; padding: 11px 12px; background: #fbfcfb; border: 1px solid #e8efea; border-radius: 10px; }
+.wa-provider-row.is-active { background: #f1f9f3; border-color: #d5ebdc; }
+.wa-provider-row > div:first-child { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 4px; }
+.wa-provider-row strong { color: #344b3b; font-size: 10px; }
+.wa-provider-row small, .wa-provider-row > div:first-child > span { color: #87958c; font-size: 8px; }
+.wa-provider-row .wa-card-actions { flex: 0 0 auto; margin: 0; padding: 0; border: 0; }
+.wa-provider-row .wa-secondary-button { min-height: 29px; padding: 0 8px; font-size: 8px; }
+.wa-provider-edit { display: flex; flex-direction: row !important; align-items: center; gap: 6px; margin-top: 5px; }
+.wa-provider-edit input { width: min(240px, 100%); height: 30px; padding: 0 8px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 6px; outline: 0; font-size: 9px; }
+.wa-provider-edit .wa-primary-button { min-height: 30px; padding: 0 8px; font-size: 8px; }
+.wa-provider-add-form { margin-top: 14px; padding: 13px; background: #f8faf8; border: 1px solid #e7eee9; border-radius: 9px; }
+@media (max-width: 620px) {
+  .wa-provider-row { align-items: flex-start; flex-direction: column; }
+  .wa-provider-row .wa-card-actions { width: 100%; align-items: center; flex-direction: row; flex-wrap: wrap; }
+  .wa-provider-edit { width: 100%; }
+  .wa-provider-edit input { flex: 1; }
+}
