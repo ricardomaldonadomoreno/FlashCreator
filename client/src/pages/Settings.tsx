@@ -66,7 +66,7 @@ export default function Settings() {
     <WaAppShell>
       <div className="wa-settings-page">
         <header className="wa-settings-topbar">
-          <Link href="/" className="wa-back-link"><ArrowLeft size={16} /> Volver a la bandeja</Link>
+          <Link href="/bandeja" className="wa-back-link"><ArrowLeft size={16} /> Volver a la bandeja</Link>
           <span className="wa-settings-top-note"><ShieldCheck size={15} /> Credenciales cifradas en el servidor</span>
         </header>
         <div className="wa-settings-content">

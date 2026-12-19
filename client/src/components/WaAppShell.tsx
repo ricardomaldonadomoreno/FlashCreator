@@ -36,12 +36,12 @@ export default function WaAppShell({ children }: Props) {
   return (
     <div className="wa-app-shell">
       <aside className="wa-rail" aria-label="Navegación principal">
-          <Link href="/" className="wa-brand-mark" aria-label="FlashCreator, bandeja">
+          <Link href="/bandeja" className="wa-brand-mark" aria-label="FlashCreator, bandeja">
           <span className="wa-brand-icon"><MessageCircle size={21} strokeWidth={2.4} /></span>
           <span className="wa-brand-spark"><Sparkles size={11} /></span>
         </Link>
         <nav className="wa-rail-nav">
-          <Link href="/" className={`wa-rail-link ${!inSettings ? "is-active" : ""}`} aria-label="Bandeja" title="Bandeja"><MessageCircle size={19} strokeWidth={2} /><span className="wa-rail-label">Bandeja</span></Link>
+          <Link href="/bandeja" className={`wa-rail-link ${!inSettings ? "is-active" : ""}`} aria-label="Bandeja" title="Bandeja"><MessageCircle size={19} strokeWidth={2} /><span className="wa-rail-label">Bandeja</span></Link>
           <Link href="/ajustes" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
         </nav>
         <div className="wa-rail-bottom">
