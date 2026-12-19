@@ -75,9 +75,9 @@ export default function AgentProviders({ locked }: Props) {
   const saveModel = async (provider: Provider) => {
     if (!editModel.trim()) { toast.error("Selecciona o escribe un ID de modelo"); return; }
     try {
-      const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ model: editModel.trim() }) });
-      setProviders(current => current.map(item => item.id === result.provider.id ? result.provider : item)); setEditingId("");
-      toast.success("Modelo guardado");
+      const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ model: editModel.trim(), isActive: true }) });
+      setProviders(current => current.map(item => item.id === result.provider.id ? result.provider : { ...item, isActive: false })); setEditingId("");
+      toast.success("Modelo guardado y agente activado");
     } catch (error) { toast.error("No se pudo guardar el modelo", { description: error instanceof Error ? error.message : "Verifica el servidor." }); }
   };
 
