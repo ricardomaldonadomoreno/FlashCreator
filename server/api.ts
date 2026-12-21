@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "./security/crypto.js";
 import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta.js";
+import { parseMetaSignupSession } from "./security/metaEmbeddedSignup.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 
 type Express = any;
@@ -429,12 +430,100 @@ export function registerApiRoutes(app: Express) {
     return res.json({ reply: reply.trim() });
   }));
 
+  app.get("/api/meta/config", asyncRoute(async (req, res) => {
+    if (!await requireUser(req, res)) return;
+    const appId = process.env.META_APP_ID ?? "";
+    const configId = process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ?? "";
+    const ready = Boolean(appId && configId && process.env.META_APP_SECRET && process.env.META_WEBHOOK_VERIFY_TOKEN && /^[0-9a-fA-F]{64}$/.test(process.env.WAASSIST_ENCRYPTION_KEY ?? ""));
+    return res.json({ ready, appId: ready ? appId : "", configId: ready ? configId : "" });
+  }));
+
+  app.post("/api/meta/embedded-signup", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const code = asText(req.body?.code, 8192);
+    const session = parseMetaSignupSession(req.body?.session);
+    const appId = process.env.META_APP_ID ?? "";
+    const appSecret = process.env.META_APP_SECRET ?? "";
+    const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
+    const version = /^v\d+\.\d+$/.test(process.env.META_GRAPH_VERSION ?? "") ? process.env.META_GRAPH_VERSION! : "v27.0";
+    if (!code || !session) return jsonError(res, 400, "Meta no devolvió una sesión válida. Vuelve a conectar WhatsApp.");
+    if (!appId || !appSecret || !verifyToken || !process.env.META_EMBEDDED_SIGNUP_CONFIG_ID) return jsonError(res, 503, "La conexión de Meta aún no está configurada en WA Assist.");
+    if (!/^[0-9a-fA-F]{64}$/.test(process.env.WAASSIST_ENCRYPTION_KEY ?? "")) return jsonError(res, 503, "No está listo el almacenamiento seguro del servidor.");
+
+    try {
+      const params = new URLSearchParams({ client_id: appId, client_secret: appSecret, code });
+      const tokenResponse = await fetch(`https://graph.facebook.com/${version}/oauth/access_token?${params}`);
+      const tokenResult: any = await tokenResponse.json().catch(() => ({}));
+      if (!tokenResponse.ok || typeof tokenResult.access_token !== "string") return jsonError(res, 502, "Meta no pudo autorizar la cuenta. Vuelve a iniciar la conexión.");
+
+      const numberResponse = await fetch(`https://graph.facebook.com/${version}/${session.phoneNumberId}?fields=id,is_on_biz_app,platform_type`, {
+        headers: { Authorization: `Bearer ${tokenResult.access_token}` },
+      });
+      const numberResult: any = await numberResponse.json().catch(() => ({}));
+      if (!numberResponse.ok || numberResult.id !== session.phoneNumberId || numberResult.platform_type !== "CLOUD_API") return jsonError(res, 502, "Meta no confirmó que este número esté disponible en Cloud API.");
+      const isOnBizApp = numberResult.is_on_biz_app === true;
+
+      const subscribeResponse = await fetch(`https://graph.facebook.com/${version}/${session.wabaId}/subscribed_apps`, {
+        method: "POST", headers: { Authorization: `Bearer ${tokenResult.access_token}` },
+      });
+      if (!subscribeResponse.ok) return jsonError(res, 502, "Meta autorizó la cuenta, pero no se pudo activar la recepción de mensajes.");
+
+      const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("openrouter_api_key_encrypted,openrouter_model,assistant_instructions").eq("owner_id", auth.id).maybeSingle();
+      if (currentError) return jsonError(res, 500, "No se pudo guardar la conexión de WhatsApp.");
+      const { error } = await auth.db.from("wa_integrations").upsert({
+        owner_id: auth.id,
+        phone_number_id: session.phoneNumberId,
+        waba_id: session.wabaId,
+        meta_access_token_encrypted: encryptSecret(tokenResult.access_token),
+        meta_app_secret_encrypted: isOnBizApp ? encryptSecret(appSecret) : null,
+        webhook_verify_token_hash: hashVerifyToken(verifyToken),
+        openrouter_api_key_encrypted: current?.openrouter_api_key_encrypted ?? null,
+        openrouter_model: current?.openrouter_model ?? null,
+        assistant_instructions: current?.assistant_instructions ?? "Responde en español, con claridad y brevedad. No inventes datos ni prometas acciones que no se hayan confirmado.",
+      }, { onConflict: "owner_id" });
+      if (error) return jsonError(res, 500, error.code === "23505" ? "Ese número ya está conectado a otra cuenta WA Assist." : "No se pudo guardar la conexión de WhatsApp.");
+      return res.json({ connected: isOnBizApp, registrationRequired: !isOnBizApp });
+    } catch {
+      return jsonError(res, 502, "No se pudo completar la conexión con Meta. Inténtalo de nuevo.");
+    }
+  }));
+
+  app.post("/api/meta/register-phone", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const pin = asText(req.body?.pin, 6);
+    if (!pin || !/^\d{6}$/.test(pin)) return jsonError(res, 400, "El PIN debe tener exactamente 6 dígitos.");
+    const appSecret = process.env.META_APP_SECRET ?? "";
+    const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
+    const version = /^v\d+\.\d+$/.test(process.env.META_GRAPH_VERSION ?? "") ? process.env.META_GRAPH_VERSION! : "v27.0";
+    const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("phone_number_id,waba_id,meta_access_token_encrypted,meta_app_secret_encrypted").eq("owner_id", auth.id).maybeSingle();
+    if (currentError) return jsonError(res, 500, "No se pudo consultar la conexión de WhatsApp.");
+    if (!current?.phone_number_id || !current.waba_id || !current.meta_access_token_encrypted || current.meta_app_secret_encrypted) return jsonError(res, 409, "No hay un número pendiente de activación.");
+    if (!appSecret || !verifyToken) return jsonError(res, 503, "La conexión de Meta aún no está configurada en WA Assist.");
+    try {
+      const response = await fetch(`https://graph.facebook.com/${version}/${current.phone_number_id}/register`, {
+        method: "POST", headers: { Authorization: `Bearer ${decryptSecret(current.meta_access_token_encrypted)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+      });
+      if (!response.ok) return jsonError(res, 502, "Meta no pudo registrar el número. Comprueba el PIN e inténtalo de nuevo.");
+      const { error } = await auth.db.from("wa_integrations").update({ meta_app_secret_encrypted: encryptSecret(appSecret), webhook_verify_token_hash: hashVerifyToken(verifyToken) }).eq("owner_id", auth.id);
+      if (error) return jsonError(res, 500, "Meta registró el número, pero no se pudo finalizar el guardado local.");
+      return res.json({ connected: true });
+    } catch {
+      return jsonError(res, 502, "No se pudo completar el registro del número con Meta.");
+    }
+  }));
+
   app.get("/api/webhooks/meta", asyncRoute(async (req, res) => {
     const db = adminClient();
     const mode = req.query["hub.mode"];
     const token = req.query["hub.verify_token"];
     const challenge = req.query["hub.challenge"];
-    if (!db || mode !== "subscribe" || typeof token !== "string" || typeof challenge !== "string") return jsonError(res, 403, "Webhook verification failed.");
+    if (mode !== "subscribe" || typeof token !== "string" || typeof challenge !== "string") return jsonError(res, 403, "Webhook verification failed.");
+    const configuredToken = process.env.META_WEBHOOK_VERIFY_TOKEN;
+    if (configuredToken && verifyWebhookToken(token, hashVerifyToken(configuredToken))) return res.status(200).type("text/plain").send(challenge);
+    if (!db) return jsonError(res, 403, "Webhook verification failed.");
     const { data, error } = await db.from("wa_integrations").select("webhook_verify_token_hash");
     if (error || !data?.some((row: any) => verifyWebhookToken(token, row.webhook_verify_token_hash))) return jsonError(res, 403, "Webhook verification failed.");
     return res.status(200).type("text/plain").send(challenge);
@@ -446,22 +535,34 @@ export function registerApiRoutes(app: Express) {
     const signature = req.header("x-hub-signature-256");
     const { data: integrations, error } = await db.from("wa_integrations").select("*");
     if (error || !integrations?.length) return jsonError(res, 503, "Webhook receiver is not configured.");
-    const integration = (integrations as Integration[]).find(item => {
-      if (!item.meta_app_secret_encrypted) return false;
-      try { return verifyMetaSignature(req.body as Buffer, signature, decryptSecret(item.meta_app_secret_encrypted)); } catch { return false; }
-    });
-    if (!integration) return jsonError(res, 401, "Invalid webhook signature.");
     let payload: any;
     try { payload = JSON.parse((req.body as Buffer).toString("utf8")); } catch { return jsonError(res, 400, "Invalid webhook payload."); }
     if (payload?.object !== "whatsapp_business_account") return jsonError(res, 400, "Unsupported webhook object.");
-    const entries = Array.isArray(payload.entry) ? payload.entry : [];
-    const entryIds = entries.map((entry: any) => String(entry.id ?? "")).filter(Boolean);
-    const phoneIds = entries.flatMap((entry: any) => (entry.changes ?? []).map((change: any) => String(change.value?.metadata?.phone_number_id ?? ""))).filter(Boolean);
-    if ((integration.waba_id && entryIds.some((id: string) => id !== integration.waba_id)) || (integration.phone_number_id && phoneIds.some((id: string) => id !== integration.phone_number_id))) {
-      return jsonError(res, 401, "Webhook does not match the configured WhatsApp number.");
+    const rows = integrations as Integration[];
+    const appSecret = process.env.META_APP_SECRET;
+    let validAppSignature = false;
+    if (appSecret) {
+      try { validAppSignature = verifyMetaSignature(req.body as Buffer, signature, appSecret); } catch { validAppSignature = false; }
     }
+    const legacyIntegration = validAppSignature ? null : rows.find(item => {
+      if (!item.meta_app_secret_encrypted) return false;
+      try { return verifyMetaSignature(req.body as Buffer, signature, decryptSecret(item.meta_app_secret_encrypted)); } catch { return false; }
+    });
+    if (!validAppSignature && !legacyIntegration) return jsonError(res, 401, "Invalid webhook signature.");
     try {
-      await processMetaPayload(db, integration, payload);
+      const entries = Array.isArray(payload.entry) ? payload.entry : [];
+      if (!entries.length) return res.status(200).json({ received: true });
+      for (const entry of entries) {
+        const entryWabaId = String(entry.id ?? "");
+        const phoneIds = (entry.changes ?? []).map((change: any) => String(change.value?.metadata?.phone_number_id ?? "")).filter(Boolean);
+        const integration = validAppSignature
+          ? rows.find(item => item.waba_id === entryWabaId && (!phoneIds.length || phoneIds.includes(String(item.phone_number_id))))
+          : legacyIntegration;
+        if (!integration || (integration.waba_id && integration.waba_id !== entryWabaId) || (integration.phone_number_id && phoneIds.length && !phoneIds.includes(integration.phone_number_id))) {
+          return jsonError(res, 401, "Webhook does not match a connected WhatsApp number.");
+        }
+        await processMetaPayload(db, integration, { ...payload, entry: [entry] });
+      }
       return res.status(200).json({ received: true });
     } catch {
       return jsonError(res, 500, "Webhook processing failed.");
@@ -475,8 +576,9 @@ export function registerApiRoutes(app: Express) {
     if (error) return jsonError(res, 500, "No se pudo consultar la configuración.");
     return res.json({
       configured: Boolean(data), metaConnected: Boolean(data?.phone_number_id && data?.waba_id && data?.meta_access_token_encrypted && data?.meta_app_secret_encrypted && data?.webhook_verify_token_hash),
+      metaRegistrationPending: Boolean(data?.phone_number_id && data?.waba_id && data?.meta_access_token_encrypted && !data?.meta_app_secret_encrypted),
       secureStorageReady: /^[0-9a-fA-F]{64}$/.test(process.env.WAASSIST_ENCRYPTION_KEY ?? ""),
-      openRouterConnected: Boolean(data?.openrouter_api_key_encrypted), phoneNumberId: data?.phone_number_id ?? "", wabaId: data?.waba_id ?? "",
+      openRouterConnected: Boolean(data?.openrouter_api_key_encrypted),
       openRouterModel: data?.openrouter_model ?? "", assistantInstructions: data?.assistant_instructions ?? "",
     });
   }));
@@ -494,19 +596,15 @@ export function registerApiRoutes(app: Express) {
     const openrouterApiKey = asText(req.body?.openrouterApiKey, 8192);
     const openrouterModel = asText(req.body?.openrouterModel, 256);
     const instructions = asText(req.body?.assistantInstructions, 4000) ?? "Responde en español, con claridad y brevedad. No inventes datos ni prometas acciones que no se hayan confirmado.";
-    const metaAttempted = Boolean(submittedPhoneNumberId || submittedWabaId || accessToken || appSecret || verifyToken || current?.phone_number_id || current?.meta_access_token_encrypted);
-    const phoneNumberId = submittedPhoneNumberId ?? current?.phone_number_id ?? null;
-    const wabaId = submittedWabaId ?? current?.waba_id ?? null;
-    if (metaAttempted && (!phoneNumberId || !wabaId || !(accessToken || current?.meta_access_token_encrypted) || !(appSecret || current?.meta_app_secret_encrypted) || !(verifyToken || current?.webhook_verify_token_hash))) {
-      return jsonError(res, 400, "Para conectar Meta completa Phone Number ID, Business Account ID y sus tres secretos.");
-    }
-    if (!metaAttempted && !openrouterApiKey && !current?.openrouter_api_key_encrypted) return jsonError(res, 400, "Completa una integración antes de guardar.");
+    const metaInputAttempted = Boolean(submittedPhoneNumberId || submittedWabaId || accessToken || appSecret || verifyToken);
+    if (metaInputAttempted) return jsonError(res, 400, "Conecta WhatsApp con el botón de Meta; no se aceptan credenciales manuales.");
+    if (!openrouterApiKey && !current?.openrouter_api_key_encrypted && !current?.meta_access_token_encrypted) return jsonError(res, 400, "Completa una integración antes de guardar.");
     try {
       const values = {
-        owner_id: auth.id, phone_number_id: phoneNumberId, waba_id: wabaId,
-        meta_access_token_encrypted: accessToken ? encryptSecret(accessToken) : current?.meta_access_token_encrypted ?? null,
-        meta_app_secret_encrypted: appSecret ? encryptSecret(appSecret) : current?.meta_app_secret_encrypted ?? null,
-        webhook_verify_token_hash: verifyToken ? hashVerifyToken(verifyToken) : current?.webhook_verify_token_hash ?? null,
+        owner_id: auth.id, phone_number_id: current?.phone_number_id ?? null, waba_id: current?.waba_id ?? null,
+        meta_access_token_encrypted: current?.meta_access_token_encrypted ?? null,
+        meta_app_secret_encrypted: current?.meta_app_secret_encrypted ?? null,
+        webhook_verify_token_hash: current?.webhook_verify_token_hash ?? null,
         openrouter_api_key_encrypted: openrouterApiKey ? encryptSecret(openrouterApiKey) : current?.openrouter_api_key_encrypted ?? null,
         openrouter_model: openrouterModel ?? current?.openrouter_model ?? null,
         assistant_instructions: instructions,

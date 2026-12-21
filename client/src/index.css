@@ -323,6 +323,11 @@ a { color: inherit; text-decoration: none; }
 .wa-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid #eff3f0; }
 .wa-external-link { min-height: 33px; font-size: 9px; }
 .wa-card-actions .wa-primary-button { min-width: 140px; }
+.wa-pin-form { display: flex; align-items: flex-end; gap: 12px; margin-top: 16px; }
+.wa-pin-form .wa-form-field { width: min(100%, 360px); }
+.wa-pin-form input { height: 36px; padding: 0 10px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 7px; outline: 0; font-size: 12px; letter-spacing: .16em; }
+.wa-pin-form .wa-primary-button { min-height: 36px; white-space: nowrap; }
+@media (max-width: 620px) { .wa-pin-form { align-items: stretch; flex-direction: column; } .wa-pin-form .wa-form-field { width: 100%; } }
 .wa-disabled-reason { margin-top: 8px; color: #9aa49d; font-size: 8px; text-align: right; }
 .wa-security-footnote { display: flex; align-items: flex-start; gap: 7px; margin-top: 12px; padding: 0 3px; color: #829087; font-size: 8px; line-height: 1.5; }
 .wa-security-footnote svg { flex: 0 0 auto; color: #629a73; }
