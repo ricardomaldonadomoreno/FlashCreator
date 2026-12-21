@@ -61,7 +61,7 @@ function providerErrorMessage(result: any, status: number): string {
   return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
 }
 
-async function readOpenRouterResponse(response: Response): Promise<any> {
+async function readStreamingResponse(response: Response): Promise<any> {
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) return response.json().catch(() => ({}));
   const raw = await response.text();
@@ -84,12 +84,12 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
     body: JSON.stringify({ ...payload, model, stream: true, ...(modalities ? { modalities } : {}), provider: { allow_fallbacks: true, require_parameters: false } }),
   });
   let response = await request(preferredModel);
-  let result: any = await readOpenRouterResponse(response);
+  let result: any = await readStreamingResponse(response);
   const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
   const needsModalities = response.status === 400 && detail.includes("modalities");
   if (needsModalities) {
     response = await request(preferredModel, ["text", "audio"]);
-    result = await readOpenRouterResponse(response);
+    result = await readStreamingResponse(response);
   }
   const retryable = [429, 502, 503, 504].includes(response.status);
   if (!retryable) return { response, result, model: preferredModel };
@@ -102,7 +102,7 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
     .slice(0, 8) : [];
   for (const alternative of alternatives) {
     response = await request(alternative.id);
-    result = await readOpenRouterResponse(response);
+    result = await readStreamingResponse(response);
     if (response.ok) return { response, result, model: alternative.id };
     if (![429, 502, 503, 504].includes(response.status)) break;
   }
@@ -156,9 +156,9 @@ async function requestProvider(provider: string, apiKey: string, payload: Record
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, model }),
+    body: JSON.stringify({ ...payload, model, stream: true }),
   });
-  return { response, result: await response.json().catch(() => ({})), model };
+  return { response, result: await readStreamingResponse(response), model };
 }
 
 async function requireUser(req: Request, res: Response): Promise<{ id: string; db: Supabase } | null> {
