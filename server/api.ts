@@ -61,39 +61,50 @@ function providerErrorMessage(result: any, status: number): string {
   return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
 }
 
+async function readOpenRouterResponse(response: Response): Promise<any> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream")) return response.json().catch(() => ({}));
+  const raw = await response.text();
+  let text = "";
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith("data:") || line.slice(5).trim() === "[DONE]") continue;
+    try {
+      const chunk = JSON.parse(line.slice(5).trim());
+      text += chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content ?? "";
+    } catch { /* ignora fragmentos SSE incompletos */ }
+  }
+  return { choices: [{ message: { content: text } }] };
+}
+
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
-  const request = (model: string) => fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const request = (model: string, modalities?: string[]) => fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers,
-    body: JSON.stringify({ ...payload, model, provider: { allow_fallbacks: true, require_parameters: false } }),
+    body: JSON.stringify({ ...payload, model, stream: true, ...(modalities ? { modalities } : {}), provider: { allow_fallbacks: true, require_parameters: false } }),
   });
   let response = await request(preferredModel);
-  let result: any = await response.json().catch(() => ({}));
+  let result: any = await readOpenRouterResponse(response);
   const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-  const incompatibleModality = response.status === 400 && (detail.includes("modalities") || detail.includes("audio") || detail.includes("image"));
-  const retryable = [429, 502, 503, 504].includes(response.status) || incompatibleModality;
+  const needsModalities = response.status === 400 && detail.includes("modalities");
+  if (needsModalities) {
+    response = await request(preferredModel, ["text", "audio"]);
+    result = await readOpenRouterResponse(response);
+  }
+  const retryable = [429, 502, 503, 504].includes(response.status);
   if (!retryable) return { response, result, model: preferredModel };
-  const catalogUrl = incompatibleModality
-    ? "https://openrouter.ai/api/v1/models?output_modalities=text&endpoints=%2Fapi%2Fv1%2Fchat%2Fcompletions&limit=1000"
-    : "https://openrouter.ai/api/v1/models";
-  const modelsResponse = await fetch(catalogUrl, { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
+  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
   if (!modelsResponse) return { response, result, model: preferredModel };
   const modelsResult: any = await modelsResponse.json().catch(() => ({}));
   const alternatives = Array.isArray(modelsResult.data) ? modelsResult.data
-    .filter((model: any) => {
-      const modalities = model.architecture?.output_modalities;
-      const textOnlyForThisRequest = !incompatibleModality || !modalities || (modalities.length === 1 && modalities[0] === "text");
-      return typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 && textOnlyForThisRequest;
-    })
+    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0)
     .sort((left: any, right: any) => String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), "es"))
     .slice(0, 8) : [];
   for (const alternative of alternatives) {
     response = await request(alternative.id);
-    result = await response.json().catch(() => ({}));
+    result = await readOpenRouterResponse(response);
     if (response.ok) return { response, result, model: alternative.id };
-    const alternativeDetail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-    if (![429, 502, 503, 504].includes(response.status) && !(response.status === 400 && (alternativeDetail.includes("modalities") || alternativeDetail.includes("audio") || alternativeDetail.includes("image")))) break;
+    if (![429, 502, 503, 504].includes(response.status)) break;
   }
   return { response, result, model: preferredModel };
 }
