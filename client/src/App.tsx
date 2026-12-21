@@ -20,6 +20,7 @@ function Router() {
       <Route path="/bandeja"><AuthGate><Home /></AuthGate></Route>
       <Route path="/ajustes"><AuthGate><Settings /></AuthGate></Route>
       <Route path="/prueba-agente"><AuthGate><AgentTest /></AuthGate></Route>
+      <Route path="/probaragente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
