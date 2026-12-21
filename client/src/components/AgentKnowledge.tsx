@@ -42,7 +42,10 @@ export default function AgentKnowledge() {
     try {
       await apiRequest("/api/agent-config", { method: "PUT", body: JSON.stringify({ agentInstructions: instructions, generalKnowledge }) });
       for (const product of products) {
-        if (product.title.trim()) await apiRequest(`/api/agent-products/${product.position}`, { method: "PUT", body: JSON.stringify(product) });
+        if (product.title.trim()) {
+          const result = await apiRequest<{ product: Product }>(`/api/agent-products/${product.position}`, { method: "PUT", body: JSON.stringify(product) });
+          setProducts(current => current.map(item => item.position === product.position ? { ...item, id: result.product.id } : item));
+        }
         else if (product.id) await apiRequest(`/api/agent-products/${product.position}`, { method: "DELETE" });
       }
       toast.success("Conocimiento guardado", { description: "El agente utilizará estas instrucciones y productos en sus respuestas." });

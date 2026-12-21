@@ -13,6 +13,7 @@ const emptySettings: SettingsResponse = { configured: false, secureStorageReady:
 
 export default function Settings() {
   const [tab, setTab] = useState<SetupTab>("meta");
+  const [visitedTabs, setVisitedTabs] = useState<SetupTab[]>(["meta"]);
   const [settings, setSettings] = useState(emptySettings);
   const [meta, setMeta] = useState({ accessToken: "", appSecret: "", verifyToken: "" });
   const [openRouter, setOpenRouter] = useState({ apiKey: "", model: "", instructions: "" });
@@ -20,6 +21,11 @@ export default function Settings() {
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const locked = !supabase || loading || Boolean(loadError) || !settings.secureStorageReady;
+
+  const selectTab = (next: SetupTab) => {
+    setTab(next);
+    setVisitedTabs(current => current.includes(next) ? current : [...current, next]);
+  };
 
   useEffect(() => {
     if (!supabase) return;
@@ -90,11 +96,11 @@ export default function Settings() {
           {loading && <p className="wa-field-hint">Cargando la configuración segura…</p>}
 
           <div className="wa-settings-tabs" role="group" aria-label="Secciones de ajustes">
-            <button type="button" aria-pressed={tab === "meta"} className={tab === "meta" ? "is-active" : ""} onClick={() => setTab("meta")}><MessageCircle size={17} /> Meta WhatsApp <span className={settings.metaConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.metaConnected ? "Conectado" : "Pendiente"}</span></button>
-            <button type="button" aria-pressed={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => setTab("openrouter")}><Sparkles size={17} /> Agente</button>
-            <button type="button" aria-pressed={tab === "knowledge"} className={tab === "knowledge" ? "is-active" : ""} onClick={() => setTab("knowledge")}><span aria-hidden="true">▤</span> Conocimiento</button>
+            <button type="button" aria-pressed={tab === "meta"} className={tab === "meta" ? "is-active" : ""} onClick={() => selectTab("meta")}><MessageCircle size={17} /> Meta WhatsApp <span className={settings.metaConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.metaConnected ? "Conectado" : "Pendiente"}</span></button>
+            <button type="button" aria-pressed={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => selectTab("openrouter")}><Sparkles size={17} /> Agente</button>
+            <button type="button" aria-pressed={tab === "knowledge"} className={tab === "knowledge" ? "is-active" : ""} onClick={() => selectTab("knowledge")}><span aria-hidden="true">▤</span> Conocimiento</button>
           </div>
-          {tab === "meta" ? <form onSubmit={event => save(event, "meta")}>
+          {visitedTabs.includes("meta") && <div hidden={tab !== "meta"}><form onSubmit={event => save(event, "meta")}>
             <section className="wa-connection-card" aria-label="Configuración de Meta WhatsApp">
               <div className="wa-card-heading"><div className="wa-provider-icon wa-meta-provider"><MessageCircle size={20} /></div><div><h2>WhatsApp Business Platform</h2><p>Conexión oficial mediante Meta Cloud API.</p></div><span className="wa-connection-badge"><i /> {settings.metaConnected ? "Conectado" : "No conectado"}</span></div>
               <div className="wa-provider-callout"><Radio size={16} /><span>Necesitas una cuenta apta para <strong>WhatsApp Business Platform</strong>. No se conecta ni automatiza una cuenta personal de WhatsApp Web.</span></div>
@@ -110,7 +116,9 @@ export default function Settings() {
               <div className="wa-card-actions"><a className="wa-secondary-button wa-external-link" href="https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started" target="_blank" rel="noreferrer">Guía de configuración <ExternalLink size={14} /></a><button type="submit" className="wa-primary-button" disabled={saving || locked}><KeyRound size={15} /> {saving ? "Guardando…" : settings.metaConnected ? "Actualizar conexión" : "Guardar conexión Meta"}</button></div>
               <div className="wa-disabled-reason">{settings.metaConnected ? "Los campos secretos vacíos conservan el valor cifrado existente." : "Completa los cinco campos antes de guardar la conexión."}</div>
             </section>
-          </form> : tab === "openrouter" ? <AgentProviders locked={locked} /> : <AgentKnowledge />}
+          </form></div>}
+          {visitedTabs.includes("openrouter") && <div hidden={tab !== "openrouter"}><AgentProviders locked={locked} /></div>}
+          {visitedTabs.includes("knowledge") && <div hidden={tab !== "knowledge"}><AgentKnowledge /></div>}
           <div className="wa-security-footnote"><LockKeyhole size={15} /><span>Las claves nunca se incluirán en el código del navegador, en Git ni en respuestas del servidor.</span></div>
         </div>
       </div>
