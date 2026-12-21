@@ -70,18 +70,13 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   });
   let response = await request(preferredModel);
   let result: any = await response.json().catch(() => ({}));
-  const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-  const incompatibleModality = response.status === 400 && (detail.includes("modalities") || detail.includes("audio") || detail.includes("image"));
-  const retryable = [429, 502, 503, 504].includes(response.status) || incompatibleModality;
+  const retryable = [429, 502, 503, 504].includes(response.status);
   if (!retryable) return { response, result, model: preferredModel };
-  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models?output_modalities=text&endpoints=%2Fapi%2Fv1%2Fchat%2Fcompletions&limit=1000", { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
+  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
   if (!modelsResponse) return { response, result, model: preferredModel };
   const modelsResult: any = await modelsResponse.json().catch(() => ({}));
   const alternatives = Array.isArray(modelsResult.data) ? modelsResult.data
-    .filter((model: any) => {
-      const modalities = model.architecture?.output_modalities;
-      return typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 && (!modalities || (modalities.length === 1 && modalities[0] === "text")) && (!model.context_length || model.context_length >= 8000);
-    })
+    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0)
     .sort((left: any, right: any) => String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), "es"))
     .slice(0, 8) : [];
   for (const alternative of alternatives) {
