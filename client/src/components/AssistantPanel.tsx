@@ -21,7 +21,7 @@ export default function AssistantPanel({ conversation, isLive = false, onSent }:
         setDraft(conversation.id === "sofia" ? exampleDraft : `Hola, ${conversation.name.split(" ")[0]}. Gracias por escribirnos. Con gusto te ayudo con eso; ¿me puedes compartir un poco más de detalle para confirmarte?`);
         setHasDraft(true);
         setWorking(false);
-        toast.success("Borrador de muestra listo", { description: "La IA real se activa al agregar OpenRouter en Ajustes." });
+        toast.success("Borrador de muestra listo", { description: "La IA real se activa al recibir conversaciones de WhatsApp Business." });
       }, 420);
       return;
     }
@@ -31,7 +31,7 @@ export default function AssistantPanel({ conversation, isLive = false, onSent }:
       setHasDraft(true);
       toast.success("Borrador preparado", { description: "Revísalo antes de enviarlo." });
     } catch (error) {
-      toast.error("No se pudo generar el borrador", { description: error instanceof Error ? error.message : "Verifica OpenRouter en Ajustes." });
+      toast.error("No se pudo generar el borrador", { description: error instanceof Error ? error.message : "Verifica el proveedor activo en Ajustes." });
     } finally { setWorking(false); }
   };
 
@@ -69,9 +69,9 @@ export default function AssistantPanel({ conversation, isLive = false, onSent }:
         {!hasDraft ? <div className="wa-empty-draft"><div className="wa-empty-draft-icon"><WandSparkles size={21} /></div><strong>Una respuesta, lista para revisar</strong><p>La IA puede resumir el contexto y proponer una respuesta. Tú decides qué se envía.</p><button type="button" className="wa-primary-button wa-generate-button" onClick={() => void generate()} disabled={working}>{working ? <RotateCw size={16} className="wa-spin" /> : <Sparkles size={16} />}{working ? "Generando…" : isLive ? "Generar respuesta" : "Probar borrador"}</button><span className="wa-demo-hint">{isLive ? "El contexto se comparte solo al pulsar generar." : "Usa texto ficticio; OpenRouter aún no está conectado."}</span></div> : (
           <div className="wa-draft-card"><div className="wa-draft-card-top"><span className="wa-ai-mini-icon"><Sparkles size={14} /></span><span>Respuesta sugerida</span><button type="button" onClick={() => void copyDraft()} aria-label="Copiar borrador"><Copy size={15} /></button></div><textarea value={draft} onChange={event => setDraft(event.target.value)} aria-label="Editar borrador de respuesta" rows={5} /><div className="wa-draft-note"><span className="wa-draft-note-mark"><Check size={12} /></span> Edita el texto y revísalo antes de continuar.</div><div className="wa-draft-actions"><button type="button" className="wa-secondary-button" onClick={() => { setHasDraft(false); setDraft(""); }}><ThumbsDown size={14} /> Descartar</button><button type="button" className="wa-primary-button" disabled={sending} onClick={() => void approveAndSend()}><Send size={14} /> {sending ? "Enviando…" : "Aprobar y enviar"}</button></div><button type="button" className="wa-regenerate-link" onClick={() => void generate()}><RotateCw size={13} /> Regenerar respuesta</button></div>
         )}
-        <div className="wa-assistant-privacy"><span className="wa-lock-mark"><Check size={11} /></span><span>El contenido solo se enviará a OpenRouter cuando pidas generar una respuesta.</span></div>
+        <div className="wa-assistant-privacy"><span className="wa-lock-mark"><Check size={11} /></span><span>El contenido solo se enviará al proveedor activo cuando pidas generar una respuesta.</span></div>
       </div>
-      <footer className="wa-assistant-footer"><span className="wa-openrouter-mark">OR</span> {isLive ? "OpenRouter configurado en servidor" : "Proveedor pendiente"} <span className="wa-footer-divider">·</span> OpenRouter</footer>
+      <footer className="wa-assistant-footer"><span className="wa-openrouter-mark">IA</span> {isLive ? "Proveedor activo configurado en servidor" : "Vista de demostración"} <span className="wa-footer-divider">·</span> Agente IA</footer>
     </aside>
   );
 }
