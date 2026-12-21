@@ -88,6 +88,58 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   return { response, result, model: preferredModel };
 }
 
+const OPENAI_COMPATIBLE_ENDPOINTS: Record<string, string> = {
+  openai: "https://api.openai.com/v1/chat/completions",
+  groq: "https://api.groq.com/openai/v1/chat/completions",
+  deepseek: "https://api.deepseek.com/chat/completions",
+  mistral: "https://api.mistral.ai/v1/chat/completions",
+  together: "https://api.together.xyz/v1/chat/completions",
+  xai: "https://api.x.ai/v1/chat/completions",
+};
+
+function unsupportedProvider(provider: string) {
+  const message = provider === "freellm"
+    ? "FreeLLM API necesita además la URL pública de su servidor; todavía no está guardada en la conexión."
+    : `El proveedor «${provider}» todavía no tiene un adaptador configurado.`;
+  return { response: new Response(JSON.stringify({ error: { message } }), { status: 501, headers: { "Content-Type": "application/json" } }), result: { error: { message } }, model: "" };
+}
+
+async function requestProvider(provider: string, apiKey: string, payload: Record<string, any>, model: string) {
+  if (provider === "openrouter") return requestOpenRouter(apiKey, payload, model);
+  if (provider === "anthropic") {
+    const messages = Array.isArray(payload.messages) ? payload.messages : [];
+    const system = messages.find((item: any) => item.role === "system")?.content;
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+      body: JSON.stringify({ model, max_tokens: payload.max_tokens ?? 700, temperature: payload.temperature, ...(system ? { system } : {}), messages: messages.filter((item: any) => item.role !== "system") }),
+    });
+    const raw: any = await response.json().catch(() => ({}));
+    const text = Array.isArray(raw.content) ? raw.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n") : "";
+    return { response, result: response.ok ? { choices: [{ message: { content: text } }] } : raw, model };
+  }
+  if (provider === "google") {
+    const messages = Array.isArray(payload.messages) ? payload.messages : [];
+    const system = messages.find((item: any) => item.role === "system")?.content;
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: messages.filter((item: any) => item.role !== "system").map((item: any) => ({ role: item.role === "assistant" ? "model" : "user", parts: [{ text: String(item.content) }] })) }),
+    });
+    const raw: any = await response.json().catch(() => ({}));
+    const text = raw.candidates?.[0]?.content?.parts?.map((part: any) => part.text).filter(Boolean).join("\n") ?? "";
+    return { response, result: response.ok ? { choices: [{ message: { content: text } }] } : raw, model };
+  }
+  const endpoint = OPENAI_COMPATIBLE_ENDPOINTS[provider];
+  if (!endpoint) return unsupportedProvider(provider);
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payload, model }),
+  });
+  return { response, result: await response.json().catch(() => ({})), model };
+}
+
 async function requireUser(req: Request, res: Response): Promise<{ id: string; db: Supabase } | null> {
   const db = adminClient();
   if (!db) {
@@ -324,8 +376,7 @@ export function registerApiRoutes(app: Express) {
       auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
     ]);
     if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
-    if (provider.provider !== "openrouter") return jsonError(res, 409, "El chat de prueba para este proveedor todavía está en preparación.");
-    const { response, result } = await requestOpenRouter(decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 700, messages: [
+    const { response, result } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 700, messages: [
         { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
         ...history,
         { role: "user", content: message },
@@ -481,22 +532,21 @@ export function registerApiRoutes(app: Express) {
       auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
     ]);
     if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Configura un proveedor activo y un ID de modelo en Agente antes de pedir un borrador.");
-    if (provider.provider !== "openrouter") return jsonError(res, 409, "Este proveedor ya está guardado, pero su adaptador de borradores todavía está en preparación.");
     const { data: conversation } = await auth.db.from("conversations").select("id").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
     if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
     const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(30);
     if (error) return jsonError(res, 500, "No se pudo preparar el contexto.");
     try {
-      const { response, result } = await requestOpenRouter(decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 500, messages: [
+      const { response, result } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 500, messages: [
           { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
           ...(messages ?? []).reverse().map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
         ] }, provider.model);
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const draft = result.choices?.[0]?.message?.content;
-      if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "OpenRouter devolvió una respuesta vacía.");
+      if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
       return res.json({ draft: draft.trim() });
     } catch {
-      return jsonError(res, 502, "No se pudo contactar OpenRouter o descifrar la clave.");
+      return jsonError(res, 502, "No se pudo contactar el proveedor o descifrar la clave.");
     }
   }));
 
