@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "./security/crypto.js";
 import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta.js";
+import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 
 type Express = any;
 type NextFunction = any;
@@ -24,6 +25,7 @@ type AgentProvider = {
   provider: string;
   label: string;
   encrypted_api_key: string;
+  base_url: string | null;
   model: string | null;
   is_active: boolean;
   created_at: string;
@@ -117,6 +119,7 @@ const OPENAI_COMPATIBLE_ENDPOINTS: Record<string, string> = {
   together: "https://api.together.xyz/v1/chat/completions",
   xai: "https://api.x.ai/v1/chat/completions",
 };
+const SUPPORTED_PROVIDERS = new Set(["openrouter", "anthropic", "google", "openai-compatible", ...Object.keys(OPENAI_COMPATIBLE_ENDPOINTS)]);
 
 function unsupportedProvider(provider: string) {
   const message = provider === "freellm"
@@ -125,8 +128,12 @@ function unsupportedProvider(provider: string) {
   return { response: new Response(JSON.stringify({ error: { message } }), { status: 501, headers: { "Content-Type": "application/json" } }), result: { error: { message } }, model: "" };
 }
 
-async function requestProvider(provider: string, apiKey: string, payload: Record<string, any>, model: string) {
+async function requestProvider(provider: string, apiKey: string, payload: Record<string, any>, model: string, baseUrl?: string | null) {
   if (provider === "openrouter") return requestOpenRouter(apiKey, payload, model);
+  if (provider === "openai-compatible") {
+    const response = await requestOpenAICompatible(baseUrl ?? "", apiKey, { ...payload, model, stream: false });
+    return { response, result: await readStreamingResponse(response), model };
+  }
   if (provider === "anthropic") {
     const messages = Array.isArray(payload.messages) ? payload.messages : [];
     const system = messages.find((item: any) => item.role === "system")?.content;
@@ -185,7 +192,7 @@ function asText(value: unknown, max = 4000): string | null {
 }
 
 function providerView(row: AgentProvider) {
-  return { id: row.id, provider: row.provider, label: row.label, model: row.model ?? "", isActive: row.is_active, hasApiKey: Boolean(row.encrypted_api_key), createdAt: row.created_at, updatedAt: row.updated_at };
+  return { id: row.id, provider: row.provider, label: row.label, baseUrl: row.base_url ?? "", model: row.model ?? "", isActive: row.is_active, hasApiKey: Boolean(row.encrypted_api_key), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
 function productView(row: AgentProduct) {
@@ -269,7 +276,7 @@ export function registerApiRoutes(app: Express) {
   app.get("/api/providers", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const { data, error } = await auth.db.from("agent_providers").select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").eq("owner_id", auth.id).order("created_at", { ascending: false });
+    const { data, error } = await auth.db.from("agent_providers").select("id,owner_id,provider,label,encrypted_api_key,base_url,model,is_active,created_at,updated_at").eq("owner_id", auth.id).order("created_at", { ascending: false });
     if (error) return jsonError(res, 500, "No se pudieron cargar los proveedores.");
     return res.json({ providers: (data as AgentProvider[] ?? []).map(providerView) });
   }));
@@ -281,11 +288,19 @@ export function registerApiRoutes(app: Express) {
     const label = asText(req.body?.label, 120);
     const apiKey = asText(req.body?.apiKey, 8192);
     const model = asText(req.body?.model, 256);
+    const submittedBaseUrl = asText(req.body?.baseUrl, 2048);
     const activate = req.body?.isActive !== false;
     if (!provider || !label || !apiKey) return jsonError(res, 400, "Completa el proveedor, nombre y API key.");
+    if (!SUPPORTED_PROVIDERS.has(provider)) return jsonError(res, 400, "Proveedor no compatible; usa la opción API compatible con OpenAI si el servicio admite ese formato.");
+    let baseUrl: string | null = null;
+    if (provider === "openai-compatible") {
+      if (!submittedBaseUrl) return jsonError(res, 400, "Indica la URL HTTPS de Chat Completions.");
+      try { baseUrl = validateOpenAICompatibleEndpoint(submittedBaseUrl); }
+      catch (error) { return jsonError(res, 400, error instanceof Error ? error.message : "La URL del endpoint no es válida."); }
+    }
     try {
       if (activate) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
-      const { data, error } = await auth.db.from("agent_providers").insert({ owner_id: auth.id, provider, label, encrypted_api_key: encryptSecret(apiKey), model, is_active: activate }).select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").single();
+      const { data, error } = await auth.db.from("agent_providers").insert({ owner_id: auth.id, provider, label, encrypted_api_key: encryptSecret(apiKey), base_url: baseUrl, model, is_active: activate }).select("id,owner_id,provider,label,encrypted_api_key,base_url,model,is_active,created_at,updated_at").single();
       if (error || !data) return jsonError(res, 500, "No se pudo guardar el proveedor.");
       return res.status(201).json({ provider: providerView(data as AgentProvider) });
     } catch {
@@ -318,10 +333,15 @@ export function registerApiRoutes(app: Express) {
   app.patch("/api/providers/:id", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const { data: existing } = await auth.db.from("agent_providers").select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    const { data: existing } = await auth.db.from("agent_providers").select("id,owner_id,provider,label,encrypted_api_key,base_url,model,is_active,created_at,updated_at").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
     if (!existing) return jsonError(res, 404, "No se encontró el proveedor.");
-    if (req.body?.isActive === true) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
     const patch: Record<string, unknown> = {};
+    if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "baseUrl")) {
+      const submittedBaseUrl = asText(req.body?.baseUrl, 2048);
+      if (existing.provider !== "openai-compatible" || !submittedBaseUrl) return jsonError(res, 400, "Indica una URL válida para el proveedor compatible con OpenAI.");
+      try { patch.base_url = validateOpenAICompatibleEndpoint(submittedBaseUrl); }
+      catch (error) { return jsonError(res, 400, error instanceof Error ? error.message : "La URL del endpoint no es válida."); }
+    }
     const label = asText(req.body?.label, 120);
     const model = asText(req.body?.model, 256);
     const apiKey = asText(req.body?.apiKey, 8192);
@@ -329,7 +349,8 @@ export function registerApiRoutes(app: Express) {
     if (model !== null) patch.model = model;
     if (apiKey) patch.encrypted_api_key = encryptSecret(apiKey);
     if (typeof req.body?.isActive === "boolean") patch.is_active = req.body.isActive;
-    const { data, error } = await auth.db.from("agent_providers").update(patch).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,provider,label,encrypted_api_key,model,is_active,created_at,updated_at").single();
+    if (req.body?.isActive === true) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
+    const { data, error } = await auth.db.from("agent_providers").update(patch).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,provider,label,encrypted_api_key,base_url,model,is_active,created_at,updated_at").single();
     if (error || !data) return jsonError(res, 500, "No se pudo actualizar el proveedor.");
     return res.json({ provider: providerView(data as AgentProvider) });
   }));
@@ -391,7 +412,7 @@ export function registerApiRoutes(app: Express) {
     const message = asText(req.body?.message, 4000);
     const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
     if (!message) return jsonError(res, 400, "Escribe un mensaje para probar el agente.");
-    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
     const [{ data: config }, { data: products }] = await Promise.all([
       auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
       auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
@@ -401,7 +422,7 @@ export function registerApiRoutes(app: Express) {
         { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
         ...history,
         { role: "user", content: message },
-      ] }, provider.model);
+      ] }, provider.model, provider.base_url);
     if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
     const reply = result.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
@@ -547,7 +568,7 @@ export function registerApiRoutes(app: Express) {
   app.post("/api/conversations/:id/draft", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
     const [{ data: config }, { data: products }] = await Promise.all([
       auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
       auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
@@ -561,7 +582,7 @@ export function registerApiRoutes(app: Express) {
       const { response, result } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 500, messages: [
           { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
           ...(messages ?? []).reverse().map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
-        ] }, provider.model);
+        ] }, provider.model, provider.base_url);
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const draft = result.choices?.[0]?.message?.content;
       if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
