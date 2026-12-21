@@ -61,6 +61,30 @@ function providerErrorMessage(result: any, status: number): string {
   return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
 }
 
+async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string) {
+  const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
+  const request = (model: string) => fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...payload, model, provider: { allow_fallbacks: true, require_parameters: false } }),
+  });
+  let response = await request(preferredModel);
+  let result: any = await response.json().catch(() => ({}));
+  if (response.status !== 429) return { response, result, model: preferredModel };
+  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } });
+  const modelsResult: any = await modelsResponse.json().catch(() => ({}));
+  const alternatives = Array.isArray(modelsResult.data) ? modelsResult.data
+    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0)
+    .sort((left: any, right: any) => String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), "es"))
+    .slice(0, 5) : [];
+  for (const alternative of alternatives) {
+    response = await request(alternative.id);
+    result = await response.json().catch(() => ({}));
+    if (response.ok) return { response, result, model: alternative.id };
+  }
+  return { response, result, model: preferredModel };
+}
+
 async function requireUser(req: Request, res: Response): Promise<{ id: string; db: Supabase } | null> {
   const db = adminClient();
   if (!db) {
@@ -298,16 +322,11 @@ export function registerApiRoutes(app: Express) {
     ]);
     if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
     if (provider.provider !== "openrouter") return jsonError(res, 409, "El chat de prueba para este proveedor todavía está en preparación.");
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" },
-      body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 700, messages: [
+    const { response, result } = await requestOpenRouter(decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 700, messages: [
         { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
         ...history,
         { role: "user", content: message },
-      ] }),
-    });
-    const result: any = await response.json().catch(() => ({}));
+      ] }, provider.model);
     if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
     const reply = result.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
