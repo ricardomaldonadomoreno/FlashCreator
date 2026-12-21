@@ -67,6 +67,8 @@ export default function AgentProviders({ locked }: Props) {
       const result = await apiRequest<{ provider: Provider }>("/api/providers", { method: "POST", body: JSON.stringify({ ...form, isActive: providers.length === 0 }) });
       setProviders(current => [result.provider, ...current.map(item => ({ ...item, isActive: result.provider.isActive ? false : item.isActive }))]);
       setForm({ provider: "openrouter", label: "", apiKey: "", model: "" }); setShowForm(false);
+      setEditingId(result.provider.id); setEditModel(result.provider.model); setModelSearch(""); setModels([]);
+      void loadModels(result.provider);
       toast.success("Proveedor guardado", { description: "La API key quedó cifrada y no volverá a mostrarse." });
     } catch (error) { toast.error("No se pudo guardar el proveedor", { description: error instanceof Error ? error.message : "Verifica la configuración." }); }
     finally { setSaving(false); }
