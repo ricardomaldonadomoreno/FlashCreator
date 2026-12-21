@@ -1,13 +1,13 @@
 import express from "express";
 
-let appPromise: Promise<ReturnType<typeof express>> | undefined;
+let appPromise: Promise<any> | undefined;
 
-function getApp() {
+function getApp(): Promise<any> {
   appPromise ??= import("../server/app.js").then(({ createApp }) => createApp(express()));
   return appPromise;
 }
 
-export default async function handler(req: Parameters<ReturnType<typeof express>>[0], res: Parameters<ReturnType<typeof express>>[1]) {
+export default async function handler(req: any, res: any) {
   try {
     const app = await getApp();
     return app(req, res);

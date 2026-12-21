@@ -1,9 +1,12 @@
-import type { Express, NextFunction, Request, Response } from "express";
 import { createClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "./security/crypto.js";
 import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta.js";
 
-type Supabase = ReturnType<typeof createClient<any>>;
+type Express = any;
+type NextFunction = any;
+type Request = any;
+type Response = any;
+type Supabase = any;
 type Integration = {
   owner_id: string;
   phone_number_id: string | null;
@@ -161,7 +164,7 @@ async function processMetaPayload(db: Supabase, integration: Integration, payloa
 }
 
 export function registerApiRoutes(app: Express) {
-  app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
+  app.get("/api/health", (_req: Request, res: Response) => res.json({ status: "ok" }));
 
   app.get("/api/providers", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
@@ -299,7 +302,7 @@ export function registerApiRoutes(app: Express) {
       method: "POST",
       headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" },
       body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 700, messages: [
-        { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map(product => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
+        { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
         ...history,
         { role: "user", content: message },
       ] }),
@@ -318,7 +321,7 @@ export function registerApiRoutes(app: Express) {
     const challenge = req.query["hub.challenge"];
     if (!db || mode !== "subscribe" || typeof token !== "string" || typeof challenge !== "string") return jsonError(res, 403, "Webhook verification failed.");
     const { data, error } = await db.from("wa_integrations").select("webhook_verify_token_hash");
-    if (error || !data?.some(row => verifyWebhookToken(token, row.webhook_verify_token_hash))) return jsonError(res, 403, "Webhook verification failed.");
+    if (error || !data?.some((row: any) => verifyWebhookToken(token, row.webhook_verify_token_hash))) return jsonError(res, 403, "Webhook verification failed.");
     return res.status(200).type("text/plain").send(challenge);
   }));
 
@@ -406,12 +409,12 @@ export function registerApiRoutes(app: Express) {
     if (!auth) return;
     const { data: rows, error } = await auth.db.from("conversations").select("id,contact_id,contact_wa_id,last_message_preview,last_message_at,last_customer_message_at,unread_count,contacts(display_name)").eq("owner_id", auth.id).order("last_message_at", { ascending: false }).limit(100);
     if (error) return jsonError(res, 500, "No se pudo cargar la bandeja.");
-    const ids = (rows ?? []).map(row => row.id);
+    const ids = (rows ?? []).map((row: any) => row.id);
     const { data: latestMessages } = ids.length ? await auth.db.from("messages").select("conversation_id,direction").eq("owner_id", auth.id).in("conversation_id", ids).order("created_at", { ascending: false }).limit(1000) : { data: [] };
     const directionByConversation = new Map<string, string>();
     for (const message of latestMessages ?? []) if (!directionByConversation.has(message.conversation_id)) directionByConversation.set(message.conversation_id, message.direction);
     const colors = ["mint", "lavender", "peach", "blue", "yellow"];
-    const conversations = (rows ?? []).map((row, index) => {
+    const conversations = (rows ?? []).map((row: any, index: number) => {
       const contact = Array.isArray(row.contacts) ? row.contacts[0] : row.contacts;
       const name = contact?.display_name || "Contacto de WhatsApp";
       const initials = name.split(/\s+/).slice(0, 2).map((part: string) => part[0]?.toLocaleUpperCase("es") ?? "").join("");
@@ -432,7 +435,7 @@ export function registerApiRoutes(app: Express) {
     if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
     const { data, error } = await auth.db.from("messages").select("id,provider_message_id,direction,message_type,body,status,sent_at,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(500);
     if (error) return jsonError(res, 500, "No se pudieron cargar los mensajes.");
-    return res.json({ messages: (data ?? []).reverse().map(message => ({
+    return res.json({ messages: (data ?? []).reverse().map((message: any) => ({
       id: message.id, direction: message.direction === "inbound" ? "in" : "out", text: message.body,
       time: message.created_at ? new Date(message.created_at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" }) : "",
       status: message.status, createdAt: message.created_at,
@@ -465,8 +468,8 @@ export function registerApiRoutes(app: Express) {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST", headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "WA Assist" },
         body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 500, messages: [
-          { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map(product => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
-          ...(messages ?? []).reverse().map(message => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
+          { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
+          ...(messages ?? []).reverse().map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
         ] }),
       });
       const result: any = await response.json().catch(() => ({}));
