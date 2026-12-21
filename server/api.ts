@@ -70,17 +70,20 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   });
   let response = await request(preferredModel);
   let result: any = await response.json().catch(() => ({}));
-  if (response.status !== 429) return { response, result, model: preferredModel };
-  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } });
+  const retryable = [429, 502, 503, 504].includes(response.status);
+  if (!retryable) return { response, result, model: preferredModel };
+  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
+  if (!modelsResponse) return { response, result, model: preferredModel };
   const modelsResult: any = await modelsResponse.json().catch(() => ({}));
   const alternatives = Array.isArray(modelsResult.data) ? modelsResult.data
-    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0)
+    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 && (!model.architecture?.output_modalities || model.architecture.output_modalities.includes("text")) && (!model.context_length || model.context_length >= 8000))
     .sort((left: any, right: any) => String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), "es"))
-    .slice(0, 5) : [];
+    .slice(0, 8) : [];
   for (const alternative of alternatives) {
     response = await request(alternative.id);
     result = await response.json().catch(() => ({}));
     if (response.ok) return { response, result, model: alternative.id };
+    if (![429, 502, 503, 504].includes(response.status)) break;
   }
   return { response, result, model: preferredModel };
 }
@@ -484,14 +487,10 @@ export function registerApiRoutes(app: Express) {
     const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(30);
     if (error) return jsonError(res, 500, "No se pudo preparar el contexto.");
     try {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST", headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "WA Assist" },
-        body: JSON.stringify({ model: provider.model, temperature: 0.5, max_tokens: 500, messages: [
+      const { response, result } = await requestOpenRouter(decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 500, messages: [
           { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
           ...(messages ?? []).reverse().map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
-        ] }),
-      });
-      const result: any = await response.json().catch(() => ({}));
+        ] }, provider.model);
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const draft = result.choices?.[0]?.message?.content;
       if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "OpenRouter devolvió una respuesta vacía.");
