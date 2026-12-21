@@ -89,10 +89,10 @@ export default function Settings() {
           {supabase && !loading && !loadError && !settings.secureStorageReady && <div className="wa-setup-warning"><span className="wa-warning-icon"><CircleAlert size={17} /></span><div><strong>Falta preparar el cifrado del servidor</strong><p>Define WAASSIST_ENCRYPTION_KEY como una clave privada de 32 bytes codificada en 64 caracteres hexadecimales antes de introducir credenciales.</p></div></div>}
           {loading && <p className="wa-field-hint">Cargando la configuración segura…</p>}
 
-          <div className="wa-settings-tabs" role="tablist" aria-label="Integraciones">
-            <button type="button" role="tab" aria-selected={tab === "meta"} className={tab === "meta" ? "is-active" : ""} onClick={() => setTab("meta")}><MessageCircle size={17} /> Meta WhatsApp <span className={settings.metaConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.metaConnected ? "Conectado" : "Pendiente"}</span></button>
-            <button type="button" role="tab" aria-selected={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => setTab("openrouter")}><Sparkles size={17} /> Agente</button>
-            <button type="button" role="tab" aria-selected={tab === "knowledge"} className={tab === "knowledge" ? "is-active" : ""} onClick={() => setTab("knowledge")}><span aria-hidden="true">▤</span> Conocimiento</button>
+          <div className="wa-settings-tabs" role="group" aria-label="Secciones de ajustes">
+            <button type="button" aria-pressed={tab === "meta"} className={tab === "meta" ? "is-active" : ""} onClick={() => setTab("meta")}><MessageCircle size={17} /> Meta WhatsApp <span className={settings.metaConnected ? "wa-status-connected" : "wa-status-pending"}>{settings.metaConnected ? "Conectado" : "Pendiente"}</span></button>
+            <button type="button" aria-pressed={tab === "openrouter"} className={tab === "openrouter" ? "is-active" : ""} onClick={() => setTab("openrouter")}><Sparkles size={17} /> Agente</button>
+            <button type="button" aria-pressed={tab === "knowledge"} className={tab === "knowledge" ? "is-active" : ""} onClick={() => setTab("knowledge")}><span aria-hidden="true">▤</span> Conocimiento</button>
           </div>
           {tab === "meta" ? <form onSubmit={event => save(event, "meta")}>
             <section className="wa-connection-card" aria-label="Configuración de Meta WhatsApp">

@@ -7,7 +7,7 @@ import { apiRequest, supabase } from "@/lib/supabase";
 type Provider = { id: string; provider: string; label: string; model: string; isActive: boolean; hasApiKey: boolean };
 type ModelOption = { id: string; name: string; contextLength: number | null; isFree: boolean };
 type Props = { locked: boolean };
-const providerOptions = [["openrouter", "OpenRouter"], ["openai", "OpenAI / GPT"], ["anthropic", "Anthropic / Claude"], ["google", "Google / Gemini"], ["freellm", "FreeLLM API"], ["other", "Otro proveedor"]] as const;
+const providerOptions = [["openrouter", "OpenRouter"], ["openai", "OpenAI / GPT"], ["anthropic", "Anthropic / Claude"], ["google", "Google / Gemini"], ["groq", "Groq"], ["deepseek", "DeepSeek"], ["mistral", "Mistral"], ["together", "Together AI"], ["xai", "xAI"]] as const;
 
 export default function AgentProviders({ locked }: Props) {
   const [providers, setProviders] = useState<Provider[]>([]);
