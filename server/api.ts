@@ -70,20 +70,30 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   });
   let response = await request(preferredModel);
   let result: any = await response.json().catch(() => ({}));
-  const retryable = [429, 502, 503, 504].includes(response.status);
+  const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
+  const incompatibleModality = response.status === 400 && (detail.includes("modalities") || detail.includes("audio") || detail.includes("image"));
+  const retryable = [429, 502, 503, 504].includes(response.status) || incompatibleModality;
   if (!retryable) return { response, result, model: preferredModel };
-  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
+  const catalogUrl = incompatibleModality
+    ? "https://openrouter.ai/api/v1/models?output_modalities=text&endpoints=%2Fapi%2Fv1%2Fchat%2Fcompletions&limit=1000"
+    : "https://openrouter.ai/api/v1/models";
+  const modelsResponse = await fetch(catalogUrl, { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
   if (!modelsResponse) return { response, result, model: preferredModel };
   const modelsResult: any = await modelsResponse.json().catch(() => ({}));
   const alternatives = Array.isArray(modelsResult.data) ? modelsResult.data
-    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0)
+    .filter((model: any) => {
+      const modalities = model.architecture?.output_modalities;
+      const textOnlyForThisRequest = !incompatibleModality || !modalities || (modalities.length === 1 && modalities[0] === "text");
+      return typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 && textOnlyForThisRequest;
+    })
     .sort((left: any, right: any) => String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), "es"))
     .slice(0, 8) : [];
   for (const alternative of alternatives) {
     response = await request(alternative.id);
     result = await response.json().catch(() => ({}));
     if (response.ok) return { response, result, model: alternative.id };
-    if (![429, 502, 503, 504].includes(response.status)) break;
+    const alternativeDetail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
+    if (![429, 502, 503, 504].includes(response.status) && !(response.status === 400 && (alternativeDetail.includes("modalities") || alternativeDetail.includes("audio") || alternativeDetail.includes("image")))) break;
   }
   return { response, result, model: preferredModel };
 }
