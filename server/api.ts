@@ -46,6 +46,7 @@ type AgentProduct = {
   availability: string;
   extra_details: string;
   is_active: boolean;
+  updated_at: string;
 };
 
 function adminClient(): Supabase | null {
@@ -197,7 +198,7 @@ function providerView(row: AgentProvider) {
 }
 
 function productView(row: AgentProduct) {
-  return { id: row.id, position: row.position, title: row.title, keywords: row.keywords, description: row.description, price: row.price, currency: row.currency, productType: row.product_type, webUrl: row.web_url, availability: row.availability, extraDetails: row.extra_details, isActive: row.is_active };
+  return { id: row.id, position: row.position, title: row.title, keywords: row.keywords, description: row.description, price: row.price, currency: row.currency, productType: row.product_type, webUrl: row.web_url, availability: row.availability, extraDetails: row.extra_details, isActive: row.is_active, updatedAt: row.updated_at };
 }
 
 function parseDate(value: unknown): string {
@@ -368,11 +369,13 @@ export function registerApiRoutes(app: Express) {
     const auth = await requireUser(req, res);
     if (!auth) return;
     const [{ data: config }, { data: products, error }] = await Promise.all([
-      auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
-      auth.db.from("agent_products").select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active").eq("owner_id", auth.id).order("position", { ascending: true }),
+      auth.db.from("agent_config").select("agent_instructions,general_knowledge,updated_at").eq("owner_id", auth.id).maybeSingle(),
+      auth.db.from("agent_products").select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active,updated_at").eq("owner_id", auth.id).order("position", { ascending: true }),
     ]);
     if (error) return jsonError(res, 500, "No se pudo cargar el conocimiento del agente.");
-    return res.json({ agentInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", products: (products as AgentProduct[] ?? []).map(productView) });
+    const productRows = products as AgentProduct[] ?? [];
+    const updatedAt = [config?.updated_at, ...productRows.map(product => product.updated_at)].filter((value): value is string => typeof value === "string").reduce((latest, value) => Date.parse(value) > Date.parse(latest) ? value : latest, "") || null;
+    return res.json({ agentInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", updatedAt, products: productRows.map(productView) });
   }));
 
   app.put("/api/agent-config", asyncRoute(async (req, res) => {
@@ -380,9 +383,9 @@ export function registerApiRoutes(app: Express) {
     if (!auth) return;
     const agentInstructions = typeof req.body?.agentInstructions === "string" ? req.body.agentInstructions.slice(0, 12000) : "";
     const generalKnowledge = typeof req.body?.generalKnowledge === "string" ? req.body.generalKnowledge.slice(0, 30000) : "";
-    const { error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, agent_instructions: agentInstructions, general_knowledge: generalKnowledge }, { onConflict: "owner_id" });
+    const { data, error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, agent_instructions: agentInstructions, general_knowledge: generalKnowledge }, { onConflict: "owner_id" }).select("updated_at").single();
     if (error) return jsonError(res, 500, "No se pudo guardar la configuración del agente.");
-    return res.json({ saved: true });
+    return res.json({ saved: true, updatedAt: data.updated_at });
   }));
 
   app.put("/api/agent-products/:position", asyncRoute(async (req, res) => {
@@ -393,7 +396,7 @@ export function registerApiRoutes(app: Express) {
     const text = (value: unknown, max: number) => typeof value === "string" ? value.trim().slice(0, max) : "";
     const values = { owner_id: auth.id, position, title: text(req.body?.title, 160), keywords: text(req.body?.keywords, 500), description: text(req.body?.description, 4000), price: text(req.body?.price, 80), currency: text(req.body?.currency, 12) || "USD", product_type: text(req.body?.productType, 80) || "Producto", web_url: text(req.body?.webUrl, 1000), availability: text(req.body?.availability, 500), extra_details: text(req.body?.extraDetails, 4000), is_active: req.body?.isActive !== false };
     if (!values.title) return jsonError(res, 400, "El producto necesita un título.");
-    const { data, error } = await auth.db.from("agent_products").upsert(values, { onConflict: "owner_id,position" }).select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active").single();
+    const { data, error } = await auth.db.from("agent_products").upsert(values, { onConflict: "owner_id,position" }).select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active,updated_at").single();
     if (error || !data) return jsonError(res, 500, "No se pudo guardar el producto.");
     return res.json({ product: productView(data as AgentProduct) });
   }));
