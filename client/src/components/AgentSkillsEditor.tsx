@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Check, ChevronDown, CircleAlert, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, Download, FileUp, Globe2, Plus, Save, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 
@@ -14,6 +14,20 @@ type Skill = {
   isActive: boolean;
   position: number;
   updatedAt?: string | null;
+  estimatedTokens?: number;
+};
+
+type GalleryTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+  triggers: string;
+  alwaysActive: boolean;
+  category: string;
+  isOfficial: boolean;
+  isMine: boolean;
+  installs: number;
   estimatedTokens?: number;
 };
 
@@ -38,6 +52,11 @@ export default function AgentSkillsEditor() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [migrated, setMigrated] = useState(false);
   const [error, setError] = useState("");
+  const [gallery, setGallery] = useState<GalleryTemplate[]>([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryBusyId, setGalleryBusyId] = useState<string | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [publishedIds, setPublishedIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -50,6 +69,9 @@ export default function AgentSkillsEditor() {
       })
       .catch(error => toast.error("No se pudieron cargar las habilidades", { description: error instanceof Error ? error.message : "Revisa el servidor." }))
       .finally(() => setLoading(false));
+    void apiRequest<{ templates: GalleryTemplate[] }>("/api/agent-skill-templates")
+      .then(result => setGallery(result.templates))
+      .catch(() => setGallery([]));
   }, []);
 
   const dirtyIds = skills.filter(skill => {
@@ -76,6 +98,55 @@ export default function AgentSkillsEditor() {
 
   const removeSkill = (key: string) => {
     setSkills(current => current.filter(skill => skillKey(skill) !== key));
+  };
+
+  const importMarkdownFile = async (file: File | undefined) => {
+    if (!file || importBusy) return;
+    setImportBusy(true);
+    try {
+      const markdown = await file.text();
+      const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive"> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: file.name }) });
+      const skill: Skill = { ...result.draft, position: skills.length, isActive: true };
+      setSkills(current => [...current, skill]);
+      setExpandedId(skillKey(skill));
+      toast.success("Archivo Markdown convertido", { description: `“${skill.name}” quedó como borrador. Revísala y guarda las habilidades.` });
+    } catch (importError) {
+      toast.error("No se pudo importar el archivo", { description: importError instanceof Error ? importError.message : "Revisa que sea un .md válido." });
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const publishSkill = async (skill: Skill) => {
+    if (!skill.id || galleryBusyId) return;
+    setGalleryBusyId(skill.id);
+    try {
+      const result = await apiRequest<{ template: GalleryTemplate }>(`/api/agent-skills/${skill.id}/publish`, { method: "POST", body: JSON.stringify({ category: "Compartida" }) });
+      setPublishedIds(current => [...new Set([...current, skill.id as string])]);
+      setGallery(current => [result.template, ...current.filter(template => template.id !== result.template.id)]);
+      toast.success("Habilidad publicada en la galería", { description: "Otros usuarios ya pueden verla e instalarla en su cuenta." });
+    } catch (publishError) {
+      toast.error("No se pudo publicar", { description: publishError instanceof Error ? publishError.message : "Guarda la habilidad antes de publicarla." });
+    } finally {
+      setGalleryBusyId(null);
+    }
+  };
+
+  const installTemplate = async (template: GalleryTemplate) => {
+    if (galleryBusyId) return;
+    setGalleryBusyId(template.id);
+    try {
+      const result = await apiRequest<{ skill: Skill }>(`/api/agent-skill-templates/${template.id}/install`, { method: "POST", body: JSON.stringify({}) });
+      setSkills(current => [...current, result.skill]);
+      setSavedSkills(current => [...current, result.skill]);
+      setGallery(current => current.map(item => item.id === template.id ? { ...item, installs: item.installs + 1 } : item));
+      setExpandedId(result.skill.id ?? null);
+      toast.success("Habilidad instalada", { description: `“${result.skill.name}” ya está en tu lista. Ajústala a tu negocio cuando quieras.` });
+    } catch (installError) {
+      toast.error("No se pudo instalar", { description: installError instanceof Error ? installError.message : "Inténtalo de nuevo." });
+    } finally {
+      setGalleryBusyId(null);
+    }
   };
 
   const save = async (event: FormEvent) => {
@@ -168,14 +239,32 @@ export default function AgentSkillsEditor() {
                 <label className="wa-skills-toggle"><input type="checkbox" checked={skill.isActive} onChange={event => updateSkill(key, "isActive", event.target.checked)} /><span><strong>Encendida</strong><small>Apágala para desactivarla sin borrarla.</small></span></label>
                 <span className="wa-skills-token-count">~{tokens.toLocaleString("es")} tokens aprox.</span>
               </div>
-              <div className="wa-knowledge-product-actions"><button type="button" className="wa-knowledge-remove" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button><button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar</button></div>
+              <div className="wa-knowledge-product-actions"><button type="button" className="wa-knowledge-remove" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>{skill.id && <button type="button" className="wa-secondary-button" onClick={() => void publishSkill(skill)} disabled={galleryBusyId === skill.id}><Globe2 size={14} /> {publishedIds.includes(skill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}<button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar</button></div>
             </div>}
           </article>;
         })}
       </div>
 
       {skills.length === 0 && <p className="wa-knowledge-import-empty">Todavía no hay habilidades. Crea la primera con el botón siguiente; el agente responderá con las instrucciones básicas hasta que guardes alguna.</p>}
-      <div className="wa-knowledge-import-actions"><button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button></div>
+      <div className="wa-knowledge-import-actions wa-skills-actions">
+        <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
+        <label className={`wa-secondary-button ${importBusy ? "is-disabled" : ""}`}><FileUp size={14} /> {importBusy ? "Importando .md…" : "Importar .md"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={importBusy} onChange={event => { void importMarkdownFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+        <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(open => !open)} aria-expanded={galleryOpen}><Globe2 size={14} /> {galleryOpen ? "Cerrar galería" : "Galería de habilidades"}</button>
+      </div>
+      <p className="wa-knowledge-example">El archivo .md se convierte a nuestro formato: nombre, descripción, palabras clave y contenido. Revísalo como borrador y guarda para activarlo.</p>
+
+      {galleryOpen && <div className="wa-skills-gallery" aria-label="Galería social de habilidades">
+        <div className="wa-skills-gallery-heading"><strong>Galería social</strong><span>Plantillas de la comunidad y oficiales. Instala solo las que te sirvan; nada viene activado por defecto.</span></div>
+        {gallery.length === 0 ? <p className="wa-knowledge-import-empty">La galería está vacía por ahora. Publica una de tus habilidades para compartirla.</p> : <div className="wa-skills-gallery-grid">
+          {gallery.map(template => <article className="wa-skills-gallery-card" key={template.id}>
+            <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}</div>
+            <h4>{template.name}</h4>
+            <p>{template.description || "Sin descripción."}</p>
+            <small>~{(template.estimatedTokens ?? estimateTokens(`${template.name}\n${template.content}`)).toLocaleString("es")} tokens · {template.installs} instalaciones{template.alwaysActive ? " · Siempre activa" : ""}</small>
+            <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : "Instalar en mi cuenta"}</button>
+          </article>)}
+        </div>}
+      </div>}
     </section>
 
     {error && <div className="wa-knowledge-inline-note is-error" role="alert"><CircleAlert size={15} /> {error}</div>}

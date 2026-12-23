@@ -7,6 +7,7 @@ import { readPublicWebPage } from "./security/publicWebPage.js";
 import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./security/openrouterModels.js";
 import { isModelLimitError, shouldTryNextModel } from "./security/openrouterFallback.js";
 import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
+import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill } from "./security/agentSkillTemplates.js";
 
 type Express = any;
 type NextFunction = any;
@@ -224,6 +225,33 @@ async function loadAgentSkills(db: Supabase, ownerId: string): Promise<AgentSkil
   const { data, error } = await db.from("agent_skills").select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").eq("owner_id", ownerId).order("position", { ascending: true });
   if (error || !data) return [];
   return data as AgentSkill[];
+}
+
+type SkillTemplate = {
+  id: string;
+  owner_id: string | null;
+  source_skill_id: string | null;
+  name: string;
+  description: string;
+  content: string;
+  triggers: string;
+  always_active: boolean;
+  category: string;
+  is_official: boolean;
+  is_published: boolean;
+  installs: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+function templateView(row: SkillTemplate) {
+  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, category: row.category, isOfficial: row.is_official, installs: row.installs ?? 0, isMine: false, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
+}
+
+async function ensureOfficialSkillTemplates(db: Supabase) {
+  const { count } = await db.from("agent_skill_templates").select("id", { count: "exact", head: true }).eq("is_official", true);
+  if ((count ?? 0) > 0) return;
+  await db.from("agent_skill_templates").insert(OFFICIAL_SKILL_TEMPLATES.map(template => ({ name: template.name, description: template.description, content: template.content, triggers: template.triggers, always_active: template.alwaysActive, category: template.category, is_official: true, is_published: true })));
 }
 
 function buildAgentSystemPrompt(options: { intro: string; skills: AgentSkill[]; legacyInstructions: string; generalKnowledge: string; products: any[]; userText: string; recentText?: string; closing: string }) {
@@ -556,6 +584,58 @@ export function registerApiRoutes(app: Express) {
     const { error } = await auth.db.from("agent_skills").delete().eq("id", req.params.id).eq("owner_id", auth.id);
     if (error) return jsonError(res, 500, "No se pudo eliminar la habilidad.");
     return res.status(204).send();
+  }));
+
+  app.get("/api/agent-skill-templates", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    await ensureOfficialSkillTemplates(auth.db);
+    const { data, error } = await auth.db.from("agent_skill_templates").select("id,owner_id,source_skill_id,name,description,content,triggers,always_active,category,is_official,is_published,installs,created_at,updated_at").eq("is_published", true).order("is_official", { ascending: false }).order("installs", { ascending: false }).order("created_at", { ascending: false });
+    if (error) return jsonError(res, 500, "No se pudo cargar la galería de habilidades.");
+    const templates = ((data ?? []) as SkillTemplate[]).map(row => ({ ...templateView(row), isMine: row.owner_id === auth.id }));
+    return res.json({ templates });
+  }));
+
+  app.post("/api/agent-skill-templates/import-markdown", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const markdown = typeof req.body?.markdown === "string" ? req.body.markdown : "";
+    const fileName = typeof req.body?.fileName === "string" ? req.body.fileName.slice(0, 200) : "habilidad.md";
+    if (!markdown.trim()) return jsonError(res, 400, "Sube un archivo .md o pega el contenido Markdown.");
+    if (markdown.length > 20000) return jsonError(res, 413, "El archivo supera el límite de 20.000 caracteres.");
+    const draft = parseMarkdownSkill(markdown, fileName);
+    return res.json({ draft });
+  }));
+
+  app.post("/api/agent-skills/:id/publish", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: skill } = await auth.db.from("agent_skills").select("*").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
+    if (!skill) return jsonError(res, 404, "No se encontró la habilidad.");
+    const category = typeof req.body?.category === "string" && req.body.category.trim() ? req.body.category.trim().slice(0, 80) : "General";
+    const { data: existing } = await auth.db.from("agent_skill_templates").select("id").eq("source_skill_id", skill.id).eq("owner_id", auth.id).maybeSingle();
+    const values = { owner_id: auth.id, source_skill_id: skill.id, name: skill.name, description: skill.description, content: skill.content, triggers: skill.triggers, always_active: skill.always_active, category, is_official: false, is_published: true, updated_at: new Date().toISOString() };
+    if (existing) {
+      const { data, error } = await auth.db.from("agent_skill_templates").update(values).eq("id", existing.id).eq("owner_id", auth.id).select("id,owner_id,source_skill_id,name,description,content,triggers,always_active,category,is_official,is_published,installs,created_at,updated_at").single();
+      if (error || !data) return jsonError(res, 500, "No se pudo publicar la habilidad.");
+      return res.json({ template: { ...templateView(data as SkillTemplate), isMine: true } });
+    }
+    const { data, error } = await auth.db.from("agent_skill_templates").insert(values).select("id,owner_id,source_skill_id,name,description,content,triggers,always_active,category,is_official,is_published,installs,created_at,updated_at").single();
+    if (error || !data) return jsonError(res, 500, "No se pudo publicar la habilidad.");
+    return res.status(201).json({ template: { ...templateView(data as SkillTemplate), isMine: true } });
+  }));
+
+  app.post("/api/agent-skill-templates/:id/install", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: template } = await auth.db.from("agent_skill_templates").select("*").eq("id", req.params.id).eq("is_published", true).maybeSingle();
+    if (!template) return jsonError(res, 404, "No se encontró la plantilla en la galería.");
+    const existing = await loadAgentSkills(auth.db, auth.id);
+    const values = { owner_id: auth.id, name: template.name, description: template.description, content: template.content, triggers: template.triggers, always_active: template.always_active, is_active: true, position: existing.length };
+    const { data, error } = await auth.db.from("agent_skills").insert(values).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
+    if (error || !data) return jsonError(res, 500, "No se pudo instalar la habilidad.");
+    await auth.db.from("agent_skill_templates").update({ installs: (template.installs ?? 0) + 1 }).eq("id", template.id);
+    return res.status(201).json({ skill: skillView(data as AgentSkill) });
   }));
 
   app.post("/api/agent-knowledge/import", asyncRoute(async (req, res) => {
