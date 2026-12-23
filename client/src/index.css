@@ -642,6 +642,28 @@ a { color: inherit; text-decoration: none; }
 .wa-knowledge-section .wa-form-field input { min-height: 36px; padding: 0 10px; font-size: 10px; }
 .wa-knowledge-example, .wa-knowledge-field-hint { color: #78877d; font-size: 9px; line-height: 1.45; }
 .wa-knowledge-character-count { align-self: flex-end; color: #75847a; font-size: 9px; line-height: 1.4; }
+.wa-knowledge-import-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: -4px 0 13px; padding: 10px; background: #f7faf8; border: 1px solid #e7eee9; border-radius: 9px; }
+.wa-knowledge-import-toolbar > span { color: #708076; font-size: 9px; line-height: 1.4; }
+.wa-knowledge-import-toolbar .wa-secondary-button { min-height: 32px; flex: 0 0 auto; font-size: 9px; }
+.wa-knowledge-importer { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; padding: 12px; background: #fbfdfb; border: 1px solid #dfeae2; border-radius: 10px; }
+.wa-knowledge-importer .wa-form-field textarea, .wa-knowledge-import-general { width: 100%; resize: vertical; padding: 10px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 7px; outline: 0; font-size: 10px; line-height: 1.55; }
+.wa-knowledge-importer .wa-form-field textarea:focus, .wa-knowledge-import-general:focus { border-color: #7bc39a; box-shadow: 0 0 0 3px rgba(57,161,101,.08); }
+.wa-knowledge-import-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.wa-knowledge-import-actions .wa-primary-button, .wa-knowledge-import-actions .wa-secondary-button { min-height: 34px; font-size: 9px; }
+.wa-knowledge-import-preview { display: flex; flex-direction: column; gap: 9px; padding: 11px; background: #fff; border: 1px solid #e4ece6; border-radius: 9px; }
+.wa-knowledge-import-preview-heading { display: flex; flex-direction: column; gap: 4px; }
+.wa-knowledge-import-preview-heading strong, .wa-knowledge-import-products > strong { color: #345140; font-size: 10px; }
+.wa-knowledge-import-preview-heading span { overflow-wrap: anywhere; color: #75847a; font-size: 8px; line-height: 1.45; }
+.wa-knowledge-import-choice, .wa-knowledge-import-product { display: flex; align-items: flex-start; gap: 8px; color: #40584a; font-size: 9px; line-height: 1.45; cursor: pointer; }
+.wa-knowledge-import-choice input, .wa-knowledge-import-product input { width: 14px; height: 14px; min-height: 0 !important; flex: 0 0 auto; margin: 1px 0 0; accent-color: #398d58; }
+.wa-knowledge-import-general { min-height: 88px; }
+.wa-knowledge-import-products { display: flex; flex-direction: column; gap: 8px; padding-top: 9px; border-top: 1px solid #edf1ee; }
+.wa-knowledge-import-product { padding: 8px; background: #f8faf8; border: 1px solid #e7eee9; border-radius: 7px; }
+.wa-knowledge-import-product > span { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.wa-knowledge-import-product b { color: #345140; font-size: 9px; }
+.wa-knowledge-import-product small, .wa-knowledge-import-product em, .wa-knowledge-import-empty { color: #748278; font-size: 8px; font-style: normal; line-height: 1.45; }
+.wa-knowledge-import-product.is-unavailable { opacity: .68; cursor: not-allowed; }
+.wa-knowledge-import-empty { margin: 0; }
 .wa-knowledge-products { display: flex; flex-direction: column; gap: 8px; }
 .wa-knowledge-product { overflow: hidden; background: #fbfcfb; border: 1px solid #e5ece7; border-radius: 10px; }
 .wa-knowledge-product.is-expanded { background: #fff; border-color: #d5e8db; box-shadow: 0 3px 12px rgba(22,57,35,.035); }
@@ -681,6 +703,8 @@ a { color: inherit; text-decoration: none; }
   .wa-knowledge-status { flex-wrap: wrap; }
   .wa-knowledge-section { padding: 13px 11px; }
   .wa-knowledge-section .wa-form-field textarea { min-height: 118px; }
+  .wa-knowledge-import-toolbar { align-items: stretch; flex-direction: column; }
+  .wa-knowledge-import-toolbar .wa-secondary-button { width: 100%; }
   .wa-knowledge-product-toggle { gap: 8px; padding: 9px; }
   .wa-knowledge-product-badge { max-width: 96px; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
   .wa-knowledge-product-body { padding: 11px 9px; }
