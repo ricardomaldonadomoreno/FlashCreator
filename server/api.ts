@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "./security/crypto.js";
 import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta.js";
 import { parseMetaSignupSession } from "./security/metaEmbeddedSignup.js";
+import { getMetaConnectionStatus } from "./security/metaConnection.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 import { readPublicWebPage } from "./security/publicWebPage.js";
 import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./security/openrouterModels.js";
@@ -796,8 +797,7 @@ export function registerApiRoutes(app: Express) {
         phone_number_id: session.phoneNumberId,
         waba_id: session.wabaId,
         meta_access_token_encrypted: encryptSecret(tokenResult.access_token),
-        meta_app_secret_encrypted: isOnBizApp ? encryptSecret(appSecret) : null,
-        webhook_verify_token_hash: hashVerifyToken(verifyToken),
+        meta_registration_pending: !isOnBizApp,
         openrouter_api_key_encrypted: current?.openrouter_api_key_encrypted ?? null,
         openrouter_model: current?.openrouter_model ?? null,
         assistant_instructions: current?.assistant_instructions ?? "Responde en español, con claridad y brevedad. No inventes datos ni prometas acciones que no se hayan confirmado.",
@@ -817,9 +817,9 @@ export function registerApiRoutes(app: Express) {
     const appSecret = process.env.META_APP_SECRET ?? "";
     const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
     const version = /^v\d+\.\d+$/.test(process.env.META_GRAPH_VERSION ?? "") ? process.env.META_GRAPH_VERSION! : "v27.0";
-    const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("phone_number_id,waba_id,meta_access_token_encrypted,meta_app_secret_encrypted").eq("owner_id", auth.id).maybeSingle();
+    const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("phone_number_id,waba_id,meta_access_token_encrypted,meta_registration_pending").eq("owner_id", auth.id).maybeSingle();
     if (currentError) return jsonError(res, 500, "No se pudo consultar la conexión de WhatsApp.");
-    if (!current?.phone_number_id || !current.waba_id || !current.meta_access_token_encrypted || current.meta_app_secret_encrypted) return jsonError(res, 409, "No hay un número pendiente de activación.");
+    if (!current?.phone_number_id || !current.waba_id || !current.meta_access_token_encrypted || !current.meta_registration_pending) return jsonError(res, 409, "No hay un número pendiente de activación.");
     if (!appSecret || !verifyToken) return jsonError(res, 503, "La conexión de Meta aún no está configurada en WA Assist.");
     try {
       const response = await fetch(`https://graph.facebook.com/${version}/${current.phone_number_id}/register`, {
@@ -827,7 +827,7 @@ export function registerApiRoutes(app: Express) {
         body: JSON.stringify({ messaging_product: "whatsapp", pin }),
       });
       if (!response.ok) return jsonError(res, 502, "Meta no pudo registrar el número. Comprueba el PIN e inténtalo de nuevo.");
-      const { error } = await auth.db.from("wa_integrations").update({ meta_app_secret_encrypted: encryptSecret(appSecret), webhook_verify_token_hash: hashVerifyToken(verifyToken) }).eq("owner_id", auth.id);
+      const { error } = await auth.db.from("wa_integrations").update({ meta_registration_pending: false }).eq("owner_id", auth.id);
       if (error) return jsonError(res, 500, "Meta registró el número, pero no se pudo finalizar el guardado local.");
       return res.json({ connected: true });
     } catch {
@@ -940,11 +940,16 @@ export function registerApiRoutes(app: Express) {
   app.get("/api/settings", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const { data, error } = await auth.db.from("wa_integrations").select("phone_number_id,waba_id,openrouter_model,assistant_instructions,meta_access_token_encrypted,meta_app_secret_encrypted,webhook_verify_token_hash,openrouter_api_key_encrypted").eq("owner_id", auth.id).maybeSingle();
+    const { data, error } = await auth.db.from("wa_integrations").select("phone_number_id,waba_id,meta_registration_pending,openrouter_model,assistant_instructions,meta_access_token_encrypted,openrouter_api_key_encrypted").eq("owner_id", auth.id).maybeSingle();
     if (error) return jsonError(res, 500, "No se pudo consultar la configuración.");
+    const metaStatus = getMetaConnectionStatus({
+      phoneNumberId: data?.phone_number_id,
+      wabaId: data?.waba_id,
+      encryptedAccessToken: data?.meta_access_token_encrypted,
+      registrationPending: data?.meta_registration_pending,
+    });
     return res.json({
-      configured: Boolean(data), metaConnected: Boolean(data?.phone_number_id && data?.waba_id && data?.meta_access_token_encrypted && data?.meta_app_secret_encrypted && data?.webhook_verify_token_hash),
-      metaRegistrationPending: Boolean(data?.phone_number_id && data?.waba_id && data?.meta_access_token_encrypted && !data?.meta_app_secret_encrypted),
+      configured: Boolean(data), ...metaStatus,
       secureStorageReady: /^[0-9a-fA-F]{64}$/.test(process.env.WAASSIST_ENCRYPTION_KEY ?? ""),
       openRouterConnected: Boolean(data?.openrouter_api_key_encrypted),
       openRouterModel: data?.openrouter_model ?? "", assistantInstructions: data?.assistant_instructions ?? "",
@@ -972,6 +977,7 @@ export function registerApiRoutes(app: Express) {
         owner_id: auth.id, phone_number_id: current?.phone_number_id ?? null, waba_id: current?.waba_id ?? null,
         meta_access_token_encrypted: current?.meta_access_token_encrypted ?? null,
         meta_app_secret_encrypted: current?.meta_app_secret_encrypted ?? null,
+        meta_registration_pending: current?.meta_registration_pending ?? false,
         webhook_verify_token_hash: current?.webhook_verify_token_hash ?? null,
         openrouter_api_key_encrypted: openrouterApiKey ? encryptSecret(openrouterApiKey) : current?.openrouter_api_key_encrypted ?? null,
         openrouter_model: openrouterModel ?? current?.openrouter_model ?? null,
