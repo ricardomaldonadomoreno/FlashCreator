@@ -50,11 +50,17 @@ function firstParagraph(text: string): string {
 }
 
 function deriveTriggers(name: string, description: string, body: string): string {
-  const source = `${name} ${description} ${body.slice(0, 1200)}`.toLowerCase();
-  const words = source.split(/[^a-záéíóúñ]+/).filter(word => word.length >= 4 && !STOP_WORDS.has(word));
-  const counts = new Map<string, number>();
-  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
-  return [...counts.entries()]
+  const weighted = new Map<string, number>();
+  const addWords = (text: string, weight: number) => {
+    for (const word of text.toLowerCase().split(/[^a-záéíóúñ]+/).filter(word => word.length >= 4 && !STOP_WORDS.has(word))) {
+      weighted.set(word, (weighted.get(word) ?? 0) + weight);
+    }
+  };
+  addWords(name, 6);
+  addWords(description, 3);
+  addWords(body.slice(0, 400), 2);
+  addWords(body.slice(400, 1600), 1);
+  return [...weighted.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 8)
     .map(([word]) => word)
