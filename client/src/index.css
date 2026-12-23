@@ -325,6 +325,13 @@ a.wa-setup-step:hover strong { color: #1b603c; }
 .wa-card-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 13px; border-top: 1px solid #eff3f0; }
 .wa-external-link { min-height: 33px; font-size: 9px; }
 .wa-card-actions .wa-primary-button { min-width: 140px; }
+.wa-danger-button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; color: #9c3434; background: #fff; border: 1px solid #edcaca; border-radius: 7px; font-size: 10px; font-weight: 700; cursor: pointer; }
+.wa-danger-button:hover:not(:disabled) { color: #842929; background: #fff6f6; border-color: #dcaeae; }
+.wa-danger-button:disabled { opacity: .6; cursor: not-allowed; }
+.wa-inline-retry { margin-top: 7px; padding: 0; color: #2c704b; background: transparent; border: 0; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.wa-inline-retry:disabled { opacity: .6; cursor: wait; }
+.wa-alert-destructive { color: #fff !important; background: #a83232 !important; }
+.wa-alert-destructive:hover { background: #8f2929 !important; }
 .wa-pin-form { display: flex; align-items: flex-end; gap: 12px; margin-top: 16px; }
 .wa-pin-form .wa-form-field { width: min(100%, 360px); }
 .wa-pin-form input { height: 36px; padding: 0 10px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 7px; outline: 0; font-size: 12px; letter-spacing: .16em; }

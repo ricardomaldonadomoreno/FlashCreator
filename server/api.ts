@@ -767,6 +767,12 @@ export function registerApiRoutes(app: Express) {
     if (!appId || !appSecret || !verifyToken || !process.env.META_EMBEDDED_SIGNUP_CONFIG_ID) return jsonError(res, 503, "La conexión de Meta aún no está configurada en WA Assist.");
     if (!/^[0-9a-fA-F]{64}$/.test(process.env.WAASSIST_ENCRYPTION_KEY ?? "")) return jsonError(res, 503, "No está listo el almacenamiento seguro del servidor.");
 
+    const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("phone_number_id,openrouter_api_key_encrypted,openrouter_model,assistant_instructions").eq("owner_id", auth.id).maybeSingle();
+    if (currentError) return jsonError(res, 500, "No se pudo consultar la conexión actual de WhatsApp.");
+    if (current?.phone_number_id && current.phone_number_id !== session.phoneNumberId) {
+      return jsonError(res, 409, "Esta cuenta ya tiene un número de WhatsApp conectado. Desconéctalo primero para cambiarlo; al hacerlo se borrará el historial local de mensajes.");
+    }
+
     try {
       const params = new URLSearchParams({ client_id: appId, client_secret: appSecret, code });
       const tokenResponse = await fetch(`https://graph.facebook.com/${version}/oauth/access_token?${params}`);
@@ -785,8 +791,6 @@ export function registerApiRoutes(app: Express) {
       });
       if (!subscribeResponse.ok) return jsonError(res, 502, "Meta autorizó la cuenta, pero no se pudo activar la recepción de mensajes.");
 
-      const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("openrouter_api_key_encrypted,openrouter_model,assistant_instructions").eq("owner_id", auth.id).maybeSingle();
-      if (currentError) return jsonError(res, 500, "No se pudo guardar la conexión de WhatsApp.");
       const { error } = await auth.db.from("wa_integrations").upsert({
         owner_id: auth.id,
         phone_number_id: session.phoneNumberId,
@@ -829,6 +833,54 @@ export function registerApiRoutes(app: Express) {
     } catch {
       return jsonError(res, 502, "No se pudo completar el registro del número con Meta.");
     }
+  }));
+
+  app.delete("/api/meta/connection", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+
+    const { data: current, error: currentError } = await auth.db.from("wa_integrations").select("waba_id,meta_access_token_encrypted").eq("owner_id", auth.id).maybeSingle();
+    if (currentError) return jsonError(res, 500, "No se pudo consultar la conexión de WhatsApp.");
+
+    let metaSubscriptionStatus = "no_active_connection";
+    let accessToken = "";
+    const version = /^v\d+\.\d+$/.test(process.env.META_GRAPH_VERSION ?? "") ? process.env.META_GRAPH_VERSION! : "v27.0";
+    if (current?.waba_id && current.meta_access_token_encrypted) {
+      try { accessToken = decryptSecret(current.meta_access_token_encrypted); } catch { accessToken = ""; }
+      if (accessToken) {
+        const { data: otherConnections, error: otherConnectionsError } = await auth.db.from("wa_integrations").select("owner_id").eq("waba_id", current.waba_id).neq("owner_id", auth.id).limit(1);
+        if (otherConnectionsError) {
+          metaSubscriptionStatus = "could_not_check_shared_account";
+        } else if (otherConnections?.length) {
+          metaSubscriptionStatus = "shared_account_kept";
+        } else {
+          try {
+            const response = await fetch(`https://graph.facebook.com/${version}/${current.waba_id}/subscribed_apps`, {
+              method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            metaSubscriptionStatus = response.ok ? "unsubscribed" : "unsubscribe_failed";
+          } catch {
+            metaSubscriptionStatus = "unsubscribe_failed";
+          }
+        }
+      } else {
+        metaSubscriptionStatus = "unsubscribe_failed";
+      }
+    }
+
+    const { error: clearError } = await auth.db.rpc("disconnect_whatsapp_and_clear_history", { p_owner_id: auth.id });
+    if (clearError) {
+      if (metaSubscriptionStatus === "unsubscribed" && accessToken && current?.waba_id) {
+        try {
+          await fetch(`https://graph.facebook.com/${version}/${current.waba_id}/subscribed_apps`, {
+            method: "POST", headers: { Authorization: `Bearer ${accessToken}` },
+          });
+        } catch { /* The integration remains locally intact; report the database error below. */ }
+      }
+      return jsonError(res, 500, "No se pudo desconectar WhatsApp ni borrar el historial. No se hicieron cambios locales.");
+    }
+
+    return res.json({ disconnected: true, historyDeleted: true, metaSubscriptionStatus });
   }));
 
   app.get("/api/webhooks/meta", asyncRoute(async (req, res) => {
