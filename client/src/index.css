@@ -762,3 +762,16 @@ a.wa-setup-step:hover strong { color: #1b603c; }
   .wa-knowledge-savebar { align-items: stretch; flex-direction: column; }
   .wa-knowledge-savebar .wa-primary-button { width: 100%; }
 }
+
+/* Agent skills editor */
+.wa-skills-meters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; padding: 10px 12px; color: #40584a; background: #f7faf8; border: 1px solid #e7eee9; border-radius: 9px; font-size: 10px; line-height: 1.5; }
+.wa-skills-meters strong { color: #27734c; font-weight: 800; }
+.wa-skills-meters span:last-child { color: #728178; }
+.wa-knowledge-product.is-disabled-skill { opacity: .72; }
+.wa-skills-toggles { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 12px; }
+.wa-skills-toggle { display: flex; align-items: flex-start; gap: 8px; min-width: 210px; flex: 1; padding: 10px; background: #fbfdfb; border: 1px solid #e7eee9; border-radius: 9px; cursor: pointer; }
+.wa-skills-toggle input { width: 15px; height: 15px; min-height: 0 !important; flex: 0 0 auto; margin-top: 1px; accent-color: #398d58; }
+.wa-skills-toggle span { display: flex; flex-direction: column; gap: 2px; }
+.wa-skills-toggle strong { color: #345140; font-size: 10px; }
+.wa-skills-toggle small { color: #78877d; font-size: 9px; line-height: 1.45; }
+.wa-skills-token-count { align-self: center; margin-left: auto; color: #27734c; background: #eaf6ed; border: 1px solid #dceee1; border-radius: 999px; padding: 5px 9px; font-size: 9px; font-weight: 750; }

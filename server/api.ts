@@ -6,6 +6,7 @@ import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./sec
 import { readPublicWebPage } from "./security/publicWebPage.js";
 import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./security/openrouterModels.js";
 import { isModelLimitError, shouldTryNextModel } from "./security/openrouterFallback.js";
+import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
 
 type Express = any;
 type NextFunction = any;
@@ -213,6 +214,23 @@ function providerView(row: AgentProvider) {
 
 function productView(row: AgentProduct) {
   return { id: row.id, position: row.position, title: row.title, keywords: row.keywords, description: row.description, price: row.price, currency: row.currency, productType: row.product_type, webUrl: row.web_url, availability: row.availability, extraDetails: row.extra_details, isActive: row.is_active, updatedAt: row.updated_at };
+}
+
+function skillView(row: AgentSkill) {
+  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, isActive: row.is_active, position: row.position, updatedAt: row.updated_at ?? null, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
+}
+
+async function loadAgentSkills(db: Supabase, ownerId: string): Promise<AgentSkill[]> {
+  const { data, error } = await db.from("agent_skills").select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").eq("owner_id", ownerId).order("position", { ascending: true });
+  if (error || !data) return [];
+  return data as AgentSkill[];
+}
+
+function buildAgentSystemPrompt(options: { intro: string; skills: AgentSkill[]; legacyInstructions: string; generalKnowledge: string; products: any[]; userText: string; recentText?: string; closing: string }) {
+  const skillsBlock = options.skills.length ? buildSkillsPromptBlock(selectSkills(options.skills, options.userText, options.recentText ?? "")) : "";
+  const instructionsBlock = skillsBlock || options.legacyInstructions || "Responde en español, de forma clara, amable y natural.";
+  const catalog = (options.products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados.";
+  return `${options.intro}\n${instructionsBlock}\n\nInformación general:\n${options.generalKnowledge || "No hay información general cargada."}\n\nCatálogo:\n${catalog}\n\n${options.closing}`;
 }
 
 function parseDate(value: unknown): string {
@@ -471,6 +489,75 @@ export function registerApiRoutes(app: Express) {
     return res.json({ saved: true, updatedAt: data.updated_at });
   }));
 
+  app.get("/api/agent-skills", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    let skills = await loadAgentSkills(auth.db, auth.id);
+    let migrated = false;
+    if (!skills.length) {
+      const { data: config } = await auth.db.from("agent_config").select("agent_instructions").eq("owner_id", auth.id).maybeSingle();
+      const parts = splitInstructionsIntoSkills(config?.agent_instructions ?? "");
+      if (parts.length) {
+        const rows = parts.map((part, index) => ({ owner_id: auth.id, name: part.name, description: part.description, content: part.content, triggers: part.triggers, always_active: part.alwaysActive, is_active: true, position: index }));
+        const { data: inserted, error } = await auth.db.from("agent_skills").insert(rows).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at");
+        if (!error && inserted) {
+          skills = inserted as AgentSkill[];
+          migrated = true;
+        }
+      }
+    }
+    return res.json({ skills: skills.map(skillView), migrated });
+  }));
+
+  app.post("/api/agent-skills", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 120) : "";
+    if (!name) return jsonError(res, 400, "La habilidad necesita un nombre.");
+    const existing = await loadAgentSkills(auth.db, auth.id);
+    const values = {
+      owner_id: auth.id,
+      name,
+      description: typeof req.body?.description === "string" ? req.body.description.trim().slice(0, 600) : "",
+      content: typeof req.body?.content === "string" ? req.body.content.slice(0, 20000) : "",
+      triggers: typeof req.body?.triggers === "string" ? req.body.triggers.trim().slice(0, 1000) : "",
+      always_active: req.body?.alwaysActive === true,
+      is_active: req.body?.isActive !== false,
+      position: Number.isInteger(req.body?.position) ? req.body.position : existing.length,
+    };
+    const { data, error } = await auth.db.from("agent_skills").insert(values).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
+    if (error || !data) return jsonError(res, 500, "No se pudo crear la habilidad.");
+    return res.status(201).json({ skill: skillView(data as AgentSkill) });
+  }));
+
+  app.put("/api/agent-skills/:id", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 120) : "";
+    if (!name) return jsonError(res, 400, "La habilidad necesita un nombre.");
+    const values = {
+      name,
+      description: typeof req.body?.description === "string" ? req.body.description.trim().slice(0, 600) : "",
+      content: typeof req.body?.content === "string" ? req.body.content.slice(0, 20000) : "",
+      triggers: typeof req.body?.triggers === "string" ? req.body.triggers.trim().slice(0, 1000) : "",
+      always_active: req.body?.alwaysActive === true,
+      is_active: req.body?.isActive !== false,
+      position: Number.isInteger(req.body?.position) ? req.body.position : 0,
+      updated_at: new Date().toISOString(),
+    };
+    const { data, error } = await auth.db.from("agent_skills").update(values).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
+    if (error || !data) return jsonError(res, 500, "No se pudo guardar la habilidad.");
+    return res.json({ skill: skillView(data as AgentSkill) });
+  }));
+
+  app.delete("/api/agent-skills/:id", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { error } = await auth.db.from("agent_skills").delete().eq("id", req.params.id).eq("owner_id", auth.id);
+    if (error) return jsonError(res, 500, "No se pudo eliminar la habilidad.");
+    return res.status(204).send();
+  }));
+
   app.post("/api/agent-knowledge/import", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
@@ -564,15 +651,19 @@ export function registerApiRoutes(app: Express) {
       auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
     ]);
     if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
+    const skills = await loadAgentSkills(auth.db, auth.id);
+    const recentText = history.map((item: any) => item.content).join("\n");
+    const selection = skills.length ? selectSkills(skills, message, recentText) : null;
+    const systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
     const { response, result, model: modelUsed } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 700, messages: [
-        { role: "system", content: `Eres el agente de Im Bot. Sigue estas instrucciones:\n${config?.agent_instructions || "Responde en español, de forma clara, amable y natural."}\n\nInformación general:\n${config?.general_knowledge || "No hay información general cargada."}\n\nCatálogo:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nNo inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes.` },
+        { role: "system", content: systemPrompt },
         ...history,
         { role: "user", content: message },
       ] }, provider.model, provider.base_url, provider.fallback_models ?? []);
     if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
     const reply = result.choices?.[0]?.message?.content;
     if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
-    return res.json({ reply: reply.trim(), modelUsed, usedFallback: modelUsed !== provider.model });
+    return res.json({ reply: reply.trim(), modelUsed, usedFallback: modelUsed !== provider.model, skillsUsed: selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [], estimatedSkillTokens: selection?.estimatedTokens ?? 0, estimatedFullSkillTokens: selection?.estimatedFullTokens ?? 0 });
   }));
 
   app.get("/api/meta/config", asyncRoute(async (req, res) => {
@@ -822,8 +913,13 @@ export function registerApiRoutes(app: Express) {
     const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(30);
     if (error) return jsonError(res, 500, "No se pudo preparar el contexto.");
     try {
+      const skills = await loadAgentSkills(auth.db, auth.id);
+      const orderedMessages = [...(messages ?? [])].reverse();
+      const lastInbound = [...orderedMessages].reverse().find((message: any) => message.direction === "inbound");
+      const recentText = orderedMessages.map((message: any) => String(message.body ?? "")).join("\n");
+      const systemPrompt = buildAgentSystemPrompt({ intro: "Reglas base de Im Bot:", skills, legacyInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", products: products ?? [], userText: String(lastInbound?.body ?? ""), recentText, closing: "Prepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado." });
       const { response, result, model: modelUsed } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 500, messages: [
-          { role: "system", content: `Reglas base de Im Bot:\n${config?.agent_instructions ?? "Responde en español, con claridad y brevedad."}\n\nInformación del usuario o negocio:\n${config?.general_knowledge ?? "No hay información general cargada."}\n\nCatálogo disponible:\n${(products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados."}\n\nPrepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado.` },
+          { role: "system", content: systemPrompt },
           ...(messages ?? []).reverse().map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
         ] }, provider.model, provider.base_url, provider.fallback_models ?? []);
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));

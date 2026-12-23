@@ -4,6 +4,7 @@ import { Check, ChevronDown, CircleAlert, Link as LinkIcon, Save, Sparkles, Tras
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
+import AgentSkillsEditor from "@/components/AgentSkillsEditor";
 
 type Product = { id?: string; position: number; title: string; keywords: string; description: string; price: string; currency: string; productType: string; webUrl: string; availability: string; extraDetails: string; isActive: boolean; updatedAt?: string };
 type ProductSuggestion = Omit<Product, "id" | "position" | "webUrl" | "isActive" | "updatedAt">;
@@ -40,12 +41,12 @@ export default function AgentKnowledge() {
       setGeneralKnowledge(result.generalKnowledge);
       setProducts(loadedProducts);
       setSavedProducts(loadedProducts);
-      setSavedGeneral(generalContent(result.agentInstructions, result.generalKnowledge));
+      setSavedGeneral(generalContent("", result.generalKnowledge));
       setLastSavedAt(result.updatedAt);
     }).catch(error => toast.error("No se pudo cargar el conocimiento", { description: error instanceof Error ? error.message : "Revisa el servidor." })).finally(() => setLoading(false));
   }, []);
 
-  const dirtyGeneral = savedGeneral !== generalContent(instructions, generalKnowledge);
+  const dirtyGeneral = savedGeneral !== generalContent("", generalKnowledge);
   const dirtyProducts = products.some(product => productContent(product) !== productContent(savedProducts.find(saved => saved.position === product.position) ?? blankProduct(product.position)));
   const hasChanges = dirtyGeneral || dirtyProducts;
   const configuredCount = products.filter(product => product.title.trim()).length;
@@ -118,7 +119,7 @@ export default function AgentKnowledge() {
     if (dirtyGeneral) {
       try {
         const result = await apiRequest<{ saved: boolean; updatedAt: string }>("/api/agent-config", { method: "PUT", body: JSON.stringify({ agentInstructions: instructions, generalKnowledge }) });
-        setSavedGeneral(generalContent(instructions, generalKnowledge));
+        setSavedGeneral(generalContent("", generalKnowledge));
         if (result.updatedAt) setLastSavedAt(result.updatedAt);
         savedSomething = true;
       } catch (error) {
@@ -182,10 +183,7 @@ export default function AgentKnowledge() {
 
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
 
-    <section className="wa-knowledge-section" aria-labelledby="agent-behavior-title">
-      <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">01</span><div><h3 id="agent-behavior-title">Cómo debe actuar</h3><p>Define el tono, el estilo y las reglas que debe seguir en cada respuesta.</p></div></div>
-      <label className="wa-form-field"><span className="wa-field-label">Instrucciones del agente</span><textarea maxLength={12000} value={instructions} onChange={event => setInstructions(event.target.value)} placeholder="Ejemplo: Responde con un tono cercano y profesional. Haz preguntas para entender lo que necesita la persona, no inventes datos y recomienda un producto solo cuando sea relevante…" rows={6} /><CharacterCount value={instructions} limit={12000} /><span className="wa-knowledge-example">Puedes indicar tono, idioma, cómo saludar y qué hacer cuando falte información.</span></label>
-    </section>
+    <AgentSkillsEditor />
 
     <section className="wa-knowledge-section" aria-labelledby="business-knowledge-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-knowledge-title">Sobre tu negocio</h3><p>Información factual que el agente puede usar para responder preguntas.</p></div></div>
