@@ -7,7 +7,7 @@ import { apiRequest, supabase } from "@/lib/supabase";
 
 type Product = { id?: string; position: number; title: string; keywords: string; description: string; price: string; currency: string; productType: string; webUrl: string; availability: string; extraDetails: string; isActive: boolean; updatedAt?: string };
 type ProductSuggestion = Omit<Product, "id" | "position" | "webUrl" | "isActive" | "updatedAt">;
-type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; sourceUrl: string | null };
+type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; sourceUrl: string | null; modelUsed?: string; usedFallback?: boolean };
 type ConfigResponse = { agentInstructions: string; generalKnowledge: string; updatedAt: string | null; products: Product[] };
 const blankProduct = (position: number): Product => ({ position, title: "", keywords: "", description: "", price: "", currency: "USD", productType: "Producto", webUrl: "", availability: "", extraDetails: "", isActive: true });
 const productContent = (product: Product) => JSON.stringify([product.title, product.keywords, product.description, product.price, product.currency, product.productType, product.webUrl, product.availability, product.extraDetails, product.isActive]);
@@ -60,6 +60,7 @@ export default function AgentKnowledge() {
       setImportProposal(proposal);
       setIncludeGeneralSuggestion(Boolean(proposal.generalKnowledge.trim()));
       setIncludeProductSuggestions(proposal.products.map((_, index) => index < freeProductPositions.length));
+      if (proposal.usedFallback) toast.info("Análisis completado con un modelo de respaldo", { description: proposal.modelUsed ?? "OpenRouter pasó al siguiente modelo configurado." });
     } catch (error) {
       toast.error("No se pudo preparar la información", { description: error instanceof Error ? error.message : "Revisa el enlace o intenta con texto copiado." });
     } finally {

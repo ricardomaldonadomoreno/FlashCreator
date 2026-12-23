@@ -20,8 +20,9 @@ export default function AgentTest() {
     setInput("");
     setSending(true);
     try {
-      const result = await apiRequest<{ reply: string }>("/api/agent-test", { method: "POST", body: JSON.stringify({ message, messages }) });
+      const result = await apiRequest<{ reply: string; modelUsed?: string; usedFallback?: boolean }>("/api/agent-test", { method: "POST", body: JSON.stringify({ message, messages }) });
       setMessages([...next, { role: "assistant", content: result.reply }]);
+      if (result.usedFallback) toast.info("Respondió un modelo de respaldo", { description: result.modelUsed ?? "OpenRouter seleccionó el siguiente modelo configurado." });
     } catch (error) {
       setMessages(messages);
       toast.error("No se pudo probar el agente", { description: error instanceof Error ? error.message : "Revisa el proveedor y el modelo." });

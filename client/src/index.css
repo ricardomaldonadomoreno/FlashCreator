@@ -614,6 +614,18 @@ a { color: inherit; text-decoration: none; }
 .wa-provider-edit select { width: 100%; height: 31px; padding: 0 8px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 6px; outline: 0; font-size: 9px; }
 .wa-provider-edit > input { width: 100%; height: 31px; padding: 0 8px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 6px; outline: 0; font-size: 9px; }
 .wa-provider-edit > small { color: #87958c; font-size: 8px; line-height: 1.4; }
+.wa-provider-edit { flex-wrap: wrap; }
+.wa-fallback-settings { display: flex; min-width: 0; flex: 1 1 100%; flex-direction: column; align-items: stretch; gap: 7px; margin-top: 8px; padding: 10px; background: #f7faf7; border: 1px solid #e3ece5; border-radius: 8px; }
+.wa-fallback-settings > strong { color: #344b3b; font-size: 10px; }
+.wa-fallback-settings > p { margin: 0; color: #718178; font-size: 8px; line-height: 1.5; }
+.wa-fallback-free-toggle { display: flex; align-items: center; gap: 6px; color: #405849; font-size: 8px; }
+.wa-fallback-free-toggle input, .wa-fallback-option input { width: 13px; min-width: 13px; height: 13px; margin: 0; padding: 0; }
+.wa-fallback-free-toggle small { color: #87958c; font-size: 8px; }
+.wa-fallback-model-list { display: flex; flex-direction: column; gap: 4px; padding: 5px; background: #fff; border: 1px solid #e3ece5; border-radius: 6px; }
+.wa-fallback-option { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 5px; color: #405849; background: #fbfcfb; border-radius: 4px; font-size: 8px; }
+.wa-fallback-option > span { min-width: 0; }
+.wa-fallback-option > small { color: #87958c; font-size: 7px; }
+.wa-fallback-settings > .wa-secondary-button { align-self: flex-start; }
 @media (max-width: 620px) {
   .wa-provider-model-tools { align-items: stretch; flex-direction: column; }
   .wa-provider-model-tools .wa-secondary-button { width: 100%; }

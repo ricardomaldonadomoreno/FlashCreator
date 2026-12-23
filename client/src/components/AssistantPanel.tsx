@@ -26,10 +26,10 @@ export default function AssistantPanel({ conversation, isLive = false, onSent }:
       return;
     }
     try {
-      const result = await apiRequest<{ draft: string }>(`/api/conversations/${encodeURIComponent(conversation.id)}/draft`, { method: "POST", body: JSON.stringify({}) });
+      const result = await apiRequest<{ draft: string; modelUsed?: string; usedFallback?: boolean }>(`/api/conversations/${encodeURIComponent(conversation.id)}/draft`, { method: "POST", body: JSON.stringify({}) });
       setDraft(result.draft);
       setHasDraft(true);
-      toast.success("Borrador preparado", { description: "Revísalo antes de enviarlo." });
+      toast.success(result.usedFallback ? "Borrador preparado con un modelo de respaldo" : "Borrador preparado", { description: result.usedFallback ? `${result.modelUsed ?? "El modelo alternativo"} respondió. Revísalo antes de enviarlo.` : "Revísalo antes de enviarlo." });
     } catch (error) {
       toast.error("No se pudo generar el borrador", { description: error instanceof Error ? error.message : "Verifica el proveedor activo en Ajustes." });
     } finally { setWorking(false); }
