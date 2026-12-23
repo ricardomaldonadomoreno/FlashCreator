@@ -105,11 +105,12 @@ export default function AgentSkillsEditor() {
     setImportBusy(true);
     try {
       const markdown = await file.text();
-      const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive"> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: file.name }) });
-      const skill: Skill = { ...result.draft, position: skills.length, isActive: true };
-      setSkills(current => [...current, skill]);
-      setExpandedId(skillKey(skill));
-      toast.success("Archivo Markdown convertido", { description: `“${skill.name}” quedó como borrador. Revísala y guarda las habilidades.` });
+      const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive">; drafts?: Array<Omit<Skill, "id" | "position" | "isActive">>; split?: boolean }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: file.name }) });
+      const drafts = result.drafts?.length ? result.drafts : [result.draft];
+      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: skills.length + index, isActive: true }));
+      setSkills(current => [...current, ...imported]);
+      if (imported[0]) setExpandedId(skillKey(imported[0]));
+      toast.success(result.split ? "Archivo Markdown dividido en habilidades" : "Archivo Markdown convertido", { description: result.split ? `Se crearon ${imported.length} habilidades como borrador. Revísalas y guarda para activarlas.` : `“${imported[0]?.name}” quedó como borrador. Revísala y guarda las habilidades.` });
     } catch (importError) {
       toast.error("No se pudo importar el archivo", { description: importError instanceof Error ? importError.message : "Revisa que sea un .md válido." });
     } finally {

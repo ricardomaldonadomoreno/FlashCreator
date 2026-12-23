@@ -7,7 +7,7 @@ import { readPublicWebPage } from "./security/publicWebPage.js";
 import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./security/openrouterModels.js";
 import { isModelLimitError, shouldTryNextModel } from "./security/openrouterFallback.js";
 import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
-import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill } from "./security/agentSkillTemplates.js";
+import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./security/agentSkillTemplates.js";
 
 type Express = any;
 type NextFunction = any;
@@ -603,8 +603,8 @@ export function registerApiRoutes(app: Express) {
     const fileName = typeof req.body?.fileName === "string" ? req.body.fileName.slice(0, 200) : "habilidad.md";
     if (!markdown.trim()) return jsonError(res, 400, "Sube un archivo .md o pega el contenido Markdown.");
     if (markdown.length > 20000) return jsonError(res, 413, "El archivo supera el límite de 20.000 caracteres.");
-    const draft = parseMarkdownSkill(markdown, fileName);
-    return res.json({ draft });
+    const drafts = parseMarkdownSkills(markdown, fileName);
+    return res.json({ draft: drafts[0], drafts, split: drafts.length > 1 });
   }));
 
   app.post("/api/agent-skills/:id/publish", asyncRoute(async (req, res) => {

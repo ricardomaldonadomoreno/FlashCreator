@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill } from "./agentSkillTemplates.js";
+import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./agentSkillTemplates.js";
 
 describe("Markdown skill import", () => {
   it("reads name, description, triggers and always-active from frontmatter", () => {
@@ -34,6 +34,24 @@ describe("Markdown skill import", () => {
     const draft = parseMarkdownSkill(md);
     expect(draft.name).toBe("Atención al cliente");
     expect(draft.triggers).toContain("hola");
+  });
+
+  it("splits a large Markdown skill by level-two sections", () => {
+    const filler = "Regla importante para atender clientes con claridad y sin inventar datos. ".repeat(30);
+    const md = `---\nname: Especificación grande\ndescription: Documento completo de ventas.\ncategory: Ventas\n---\n# Especificación grande\n\n## Apertura\n${filler}\n\n## Objeciones\n${filler} precio caro descuento\n\n## Cierre\n${filler} siguiente paso`;
+    const drafts = parseMarkdownSkills(md, "grande.md");
+    expect(drafts.length).toBe(3);
+    expect(drafts[0].name).toContain("Apertura");
+    expect(drafts[1].name).toContain("Objeciones");
+    expect(drafts[1].content).toContain("## Objeciones");
+    expect(drafts[1].triggers).toContain("precio");
+    expect(drafts.every(draft => draft.category === "Ventas")).toBe(true);
+  });
+
+  it("keeps a normal Markdown skill as one skill", () => {
+    const drafts = parseMarkdownSkills("# Corta\n\nContenido breve.");
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0].name).toBe("Corta");
   });
 });
 

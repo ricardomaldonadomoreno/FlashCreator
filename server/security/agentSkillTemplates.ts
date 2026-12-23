@@ -81,6 +81,39 @@ export function parseMarkdownSkill(raw: string, fileName = "habilidad.md"): Skil
   };
 }
 
+export function parseMarkdownSkills(raw: string, fileName = "habilidad.md"): SkillDraft[] {
+  const base = parseMarkdownSkill(raw, fileName);
+  const { body } = parseFrontmatter(raw ?? "");
+  const lines = body.split(/\r?\n/);
+  const sections: Array<{ heading: string; body: string[] }> = [];
+  let current: { heading: string; body: string[] } | null = null;
+  for (const line of lines) {
+    const heading = line.match(/^##\s+(.+)$/)?.[1]?.trim();
+    if (heading) {
+      if (current) sections.push(current);
+      current = { heading: cleanInline(heading), body: [line] };
+    } else if (current) {
+      current.body.push(line);
+    }
+  }
+  if (current) sections.push(current);
+  const meaningful = sections.filter(section => section.body.join("\n").trim().length > 80);
+  const shouldSplit = base.content.length > 3500 && meaningful.length >= 2;
+  if (!shouldSplit) return [base];
+  return meaningful.map((section, index) => {
+    const content = section.body.join("\n").trim().slice(0, 20000);
+    const sectionDescription = cleanInline(firstParagraph(content.replace(/^##\s+.+$/m, ""))).slice(0, 600);
+    return {
+      name: `${base.name}: ${section.heading}`.slice(0, 120),
+      description: sectionDescription || base.description,
+      content,
+      triggers: deriveTriggers(section.heading, sectionDescription, content),
+      alwaysActive: index === 0 ? base.alwaysActive : false,
+      category: base.category,
+    };
+  });
+}
+
 export const OFFICIAL_SKILL_TEMPLATES: OfficialSkillTemplate[] = [
   {
     name: "Base de atención por WhatsApp",
