@@ -2,11 +2,14 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import Home from "@/pages/Home";
-import Settings from "@/pages/Settings";
+import SettingsLayout from "@/pages/settings/SettingsLayout";
+import WhatsappSettings from "@/pages/settings/WhatsappSettings";
+import AgentSettings from "@/pages/settings/AgentSettings";
+import KnowledgeSettings from "@/pages/settings/KnowledgeSettings";
 import Landing from "@/pages/Landing";
 import AuthPage from "@/pages/AuthPage";
 import AgentTest from "@/pages/AgentTest";
-import { Route, Switch } from "wouter";
+import { Redirect, Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AuthGate from "./components/AuthGate";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -18,7 +21,10 @@ function Router() {
       <Route path="/login"><AuthPage mode="login" /></Route>
       <Route path="/registro"><AuthPage mode="signup" /></Route>
       <Route path="/bandeja"><AuthGate><Home /></AuthGate></Route>
-      <Route path="/ajustes"><AuthGate><Settings /></AuthGate></Route>
+      <Route path="/ajustes/whatsapp"><AuthGate><SettingsLayout><WhatsappSettings /></SettingsLayout></AuthGate></Route>
+      <Route path="/ajustes/agente"><AuthGate><SettingsLayout><AgentSettings /></SettingsLayout></AuthGate></Route>
+      <Route path="/ajustes/conocimiento"><AuthGate><SettingsLayout><KnowledgeSettings /></SettingsLayout></AuthGate></Route>
+      <Route path="/ajustes"><Redirect to="/ajustes/whatsapp" /></Route>
       <Route path="/prueba-agente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/probaragente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/404" component={NotFound} />

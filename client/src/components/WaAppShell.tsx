@@ -8,7 +8,7 @@ type Props = { children: ReactNode };
 
 export default function WaAppShell({ children }: Props) {
   const [location] = useLocation();
-  const inSettings = location === "/ajustes";
+  const inSettings = location.startsWith("/ajustes");
   const liveMode = Boolean(supabase);
   const [accountLabel, setAccountLabel] = useState("Cuenta privada");
 
@@ -42,7 +42,7 @@ export default function WaAppShell({ children }: Props) {
         </Link>
         <nav className="wa-rail-nav">
           <Link href="/bandeja" className={`wa-rail-link ${!inSettings ? "is-active" : ""}`} aria-label="Bandeja" title="Bandeja"><MessageCircle size={19} strokeWidth={2} /><span className="wa-rail-label">Bandeja</span></Link>
-          <Link href="/ajustes" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
+          <Link href="/ajustes/whatsapp" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
         </nav>
         <div className="wa-rail-bottom">
           <span className="wa-owner-avatar" title={liveMode ? accountLabel : "Demo"}>{liveMode ? (accountLabel.slice(0, 2).toUpperCase() || "FC") : "D"}</span>

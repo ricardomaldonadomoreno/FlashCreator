@@ -272,15 +272,17 @@ a { color: inherit; text-decoration: none; }
 .wa-setup-step small { color: #9ba69e; font-size: 8px; white-space: nowrap; }
 .wa-setup-step.is-current > span { color: #fff; background: #228253; border-color: #228253; box-shadow: 0 0 0 3px #e5f3e9; }
 .wa-setup-step.is-current strong { color: #1b603c; }
+a.wa-setup-step { text-decoration: none; cursor: pointer; }
+a.wa-setup-step:hover strong { color: #1b603c; }
 .wa-step-chevron { flex: 0 0 auto; color: #bdc8c0; }
 .wa-setup-warning { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 16px; padding: 12px 14px; color: #785e2f; background: #fbf7e9; border: 1px solid #f0e7c9; border-radius: 10px; }
 .wa-warning-icon { display: grid; width: 22px; height: 22px; flex: 0 0 auto; place-items: center; color: #aa8438; background: #f6edcf; border-radius: 7px; }
 .wa-setup-warning strong { display: block; margin: 1px 0 4px; color: #705525; font-size: 10px; }
 .wa-setup-warning p { margin: 0; color: #897849; font-size: 9px; line-height: 1.55; }
 .wa-settings-tabs { display: flex; gap: 6px; margin-bottom: 10px; padding: 4px; background: #eaf0ec; border: 1px solid #e2eae4; border-radius: 10px; }
-.wa-settings-tabs button { display: inline-flex; min-height: 36px; flex: 1; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: #6e7d73; background: transparent; border: 0; border-radius: 7px; font-size: 10px; font-weight: 700; }
-.wa-settings-tabs button:hover { color: #2d6242; }
-.wa-settings-tabs button.is-active { color: #1f6945; background: #fff; box-shadow: 0 1px 4px rgba(26,58,36,.09); }
+.wa-settings-tabs button, .wa-settings-tabs a { display: inline-flex; min-height: 36px; flex: 1; align-items: center; justify-content: center; gap: 7px; padding: 0 10px; color: #6e7d73; background: transparent; border: 0; border-radius: 7px; font-size: 10px; font-weight: 700; text-decoration: none; }
+.wa-settings-tabs button:hover, .wa-settings-tabs a:hover { color: #2d6242; }
+.wa-settings-tabs button.is-active, .wa-settings-tabs a.is-active { color: #1f6945; background: #fff; box-shadow: 0 1px 4px rgba(26,58,36,.09); }
 .wa-status-pending { margin-left: 3px; padding: 3px 6px; color: #8b723e; background: #f9f2df; border-radius: 10px; font-size: 7px; font-weight: 700; }
 .wa-connection-card { padding: 18px 19px 14px; background: #fff; border: 1px solid #e5ece7; border-radius: 12px; box-shadow: 0 3px 12px rgba(22,57,35,.035); }
 .wa-card-heading { display: flex; align-items: center; gap: 11px; padding-bottom: 15px; border-bottom: 1px solid #eef2ef; }
@@ -381,7 +383,7 @@ a { color: inherit; text-decoration: none; }
   .wa-step-chevron { width: 11px; }
   .wa-setup-warning { padding: 10px; }
   .wa-setup-warning p { font-size: 8px; }
-  .wa-settings-tabs button { gap: 5px; padding: 0 5px; font-size: 8px; }
+  .wa-settings-tabs button, .wa-settings-tabs a { gap: 5px; padding: 0 5px; font-size: 8px; }
   .wa-status-pending { padding: 3px 4px; font-size: 6px; }
   .wa-connection-card { padding: 13px 11px; }
   .wa-card-heading { gap: 8px; }

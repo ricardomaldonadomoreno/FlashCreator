@@ -100,7 +100,7 @@ export default function Home() {
   return (
     <WaAppShell>
       {liveMode && !loading && liveConversations.length === 0 ? (
-        <main className="wa-live-empty"><span><MessageCircle size={24} /></span><h1>Tu bandeja está lista</h1><p>Cuando llegue el primer mensaje de WhatsApp Business, aparecerá aquí. Asegúrate de guardar Meta en Ajustes y suscribir el webhook al campo <code>messages</code>.</p><Link href="/ajustes" className="wa-primary-button">Revisar conexión Meta <ArrowRight size={15} /></Link></main>
+        <main className="wa-live-empty"><span><MessageCircle size={24} /></span><h1>Tu bandeja está lista</h1><p>Cuando llegue el primer mensaje de WhatsApp Business, aparecerá aquí. Asegúrate de guardar Meta en Ajustes y suscribir el webhook al campo <code>messages</code>.</p><Link href="/ajustes/whatsapp" className="wa-primary-button">Revisar conexión Meta <ArrowRight size={15} /></Link></main>
       ) : (
         <div className={`wa-inbox ${showCopilot ? "is-ai-visible" : ""} ${mobileShowList ? "mobile-show-list" : ""}`}>
           <ConversationList conversations={visibleConversations} activeId={activeId} onSelect={(id) => { setActiveId(id); setMobileShowList(false); }} query={query} onQueryChange={setQuery} filter={filter} onFilterChange={setFilter} liveMode={liveMode} />
