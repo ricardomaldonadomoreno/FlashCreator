@@ -9,6 +9,9 @@
     { "source": "/registro", "destination": "/index.html" },
     { "source": "/bandeja", "destination": "/index.html" },
     { "source": "/ajustes", "destination": "/index.html" },
+    { "source": "/ajustes/whatsapp", "destination": "/index.html" },
+    { "source": "/ajustes/agente", "destination": "/index.html" },
+    { "source": "/ajustes/conocimiento", "destination": "/index.html" },
     { "source": "/prueba-agente", "destination": "/index.html" },
     { "source": "/probaragente", "destination": "/index.html" }
   ]
