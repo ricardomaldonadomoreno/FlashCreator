@@ -59,12 +59,14 @@ function deriveTriggers(name: string, description: string, body: string): string
   addWords(name, 6);
   addWords(description, 3);
   addWords(body.slice(0, 400), 2);
-  addWords(body.slice(400, 1600), 1);
-  return [...weighted.entries()]
+  addWords(body.slice(400), 1);
+  const ranked = [...weighted.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 8)
     .map(([word]) => word)
-    .join(", ");
+  const titleWords = name.toLowerCase().split(/[^a-záéíóúñ]+/).filter(word => word.length >= 4 && !STOP_WORDS.has(word));
+  const rareWords = [...weighted.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).slice(0, 4).map(([word]) => word);
+  const distinctive = [...new Set([...titleWords, ...rareWords])];
+  return [...new Set([...ranked.slice(0, 6), ...distinctive, ...ranked.slice(6)])].slice(0, 10).join(", ");
 }
 
 export function parseMarkdownSkill(raw: string, fileName = "habilidad.md"): SkillDraft {
