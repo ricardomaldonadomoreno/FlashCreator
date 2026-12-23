@@ -4,6 +4,7 @@ import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMe
 import { parseMetaSignupSession } from "./security/metaEmbeddedSignup.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 import { readPublicWebPage } from "./security/publicWebPage.js";
+import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./security/openrouterModels.js";
 
 type Express = any;
 type NextFunction = any;
@@ -83,35 +84,23 @@ async function readStreamingResponse(response: Response): Promise<any> {
 
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
-  const request = (model: string, modalities?: string[]) => fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers,
-    body: JSON.stringify({ ...payload, model, stream: true, ...(modalities ? { modalities } : {}), provider: { allow_fallbacks: true, require_parameters: false } }),
+    body: JSON.stringify({ ...payload, model: preferredModel, stream: true, provider: { allow_fallbacks: true, require_parameters: true } }),
   });
-  let response = await request(preferredModel);
-  let result: any = await readStreamingResponse(response);
+  const result: any = await readStreamingResponse(response);
   const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-  const needsModalities = response.status === 400 && detail.includes("modalities");
-  if (needsModalities) {
-    response = await request(preferredModel, ["text", "audio"]);
-    result = await readStreamingResponse(response);
-  }
-  const retryable = [429, 502, 503, 504].includes(response.status);
-  if (!retryable) return { response, result, model: preferredModel };
-  const modelsResponse = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${apiKey}` } }).catch(() => null);
-  if (!modelsResponse) return { response, result, model: preferredModel };
-  const modelsResult: any = await modelsResponse.json().catch(() => ({}));
-  const alternatives = Array.isArray(modelsResult.data) ? modelsResult.data
-    .filter((model: any) => typeof model?.id === "string" && model.id !== preferredModel && Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0)
-    .sort((left: any, right: any) => String(left.name ?? left.id).localeCompare(String(right.name ?? right.id), "es"))
-    .slice(0, 8) : [];
-  for (const alternative of alternatives) {
-    response = await request(alternative.id);
-    result = await readStreamingResponse(response);
-    if (response.ok) return { response, result, model: alternative.id };
-    if (![429, 502, 503, 504].includes(response.status)) break;
+  if (response.status === 400 && detail.includes("modalities") && detail.includes("audio")) {
+    result.error.message = `El modelo activo (${preferredModel}) admite salida de audio y no es apto para este chat de texto. Ve a Ajustes y selecciona un modelo con salida exclusivamente de texto.`;
   }
   return { response, result, model: preferredModel };
+}
+
+async function fetchOpenRouterTextChatModels(apiKey: string) {
+  const response = await fetch(openRouterTextChatModelsUrl(), { headers: { Authorization: `Bearer ${apiKey}` } });
+  const result: any = await response.json().catch(() => ({}));
+  return { response, result, models: Array.isArray(result.data) ? result.data.filter(isTextOnlyChatModel) : [] };
 }
 
 const OPENAI_COMPATIBLE_ENDPOINTS: Record<string, string> = {
@@ -301,6 +290,13 @@ export function registerApiRoutes(app: Express) {
       try { baseUrl = validateOpenAICompatibleEndpoint(submittedBaseUrl); }
       catch (error) { return jsonError(res, 400, error instanceof Error ? error.message : "La URL del endpoint no es válida."); }
     }
+    if (provider === "openrouter" && model) {
+      try {
+        const { response, result, models } = await fetchOpenRouterTextChatModels(apiKey);
+        if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
+        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo compatible con respuestas de texto y Chat Completions.");
+      } catch { return jsonError(res, 502, "No se pudo comprobar que el modelo de OpenRouter admita respuestas de texto."); }
+    }
     try {
       if (activate) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
       const { data, error } = await auth.db.from("agent_providers").insert({ owner_id: auth.id, provider, label, encrypted_api_key: encryptSecret(apiKey), base_url: baseUrl, model, is_active: activate }).select("id,owner_id,provider,label,encrypted_api_key,base_url,model,is_active,created_at,updated_at").single();
@@ -319,14 +315,12 @@ export function registerApiRoutes(app: Express) {
     if (provider.provider !== "openrouter") return jsonError(res, 409, "La consulta de modelos todavía está disponible para OpenRouter.");
     if (!provider.encrypted_api_key) return jsonError(res, 409, "Este proveedor no tiene una API key guardada.");
     try {
-      const response = await fetch("https://openrouter.ai/api/v1/models", { headers: { Authorization: `Bearer ${decryptSecret(provider.encrypted_api_key)}` } });
-      const result: any = await response.json().catch(() => ({}));
+      const { response, result, models: catalog } = await fetchOpenRouterTextChatModels(decryptSecret(provider.encrypted_api_key));
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
-      const models = Array.isArray(result.data) ? result.data
-        .filter((model: any) => typeof model?.id === "string")
+      const models = catalog
         .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null, isFree: Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 }))
         .sort((left: any, right: any) => Number(right.isFree) - Number(left.isFree) || left.name.localeCompare(right.name, "es"))
-        .slice(0, 1000) : [];
+        .slice(0, 1000);
       return res.json({ models });
     } catch {
       return jsonError(res, 502, "No se pudo consultar la lista de modelos de OpenRouter.");
@@ -348,6 +342,13 @@ export function registerApiRoutes(app: Express) {
     const label = asText(req.body?.label, 120);
     const model = asText(req.body?.model, 256);
     const apiKey = asText(req.body?.apiKey, 8192);
+    if (existing.provider === "openrouter" && model) {
+      try {
+        const { response, result, models } = await fetchOpenRouterTextChatModels(decryptSecret(existing.encrypted_api_key));
+        if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
+        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo compatible con respuestas de texto y Chat Completions.");
+      } catch { return jsonError(res, 502, "No se pudo comprobar que el modelo de OpenRouter admita respuestas de texto."); }
+    }
     if (label) patch.label = label;
     if (model !== null) patch.model = model;
     if (apiKey) patch.encrypted_api_key = encryptSecret(apiKey);
