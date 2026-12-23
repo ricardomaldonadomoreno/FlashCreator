@@ -591,6 +591,41 @@ a.wa-setup-step:hover strong { color: #1b603c; }
   .wa-agent-test-composer .wa-primary-button { width: 100%; }
 }
 
+.wa-agent-status { display: flex; flex-direction: column; gap: 11px; margin: 0 0 14px; padding: 13px; background: #f8fbf9; border: 1px solid #e2ece4; border-radius: 10px; }
+.wa-agent-status-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.wa-agent-status-head > div { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.wa-agent-status-head strong { color: #25392d; font-size: 11px; font-weight: 750; }
+.wa-agent-status-head span { color: #849189; font-size: 8px; }
+.wa-agent-status-badge { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 15px; font-size: 8px; font-weight: 700; white-space: nowrap; }
+.wa-agent-status-badge i { width: 5px; height: 5px; border-radius: 50%; }
+.wa-agent-status-badge.is-ready { color: #17653f; background: #e3f4e9; }
+.wa-agent-status-badge.is-ready i { background: #2a9b67; }
+.wa-agent-status-badge.is-pending { color: #8e794c; background: #fbf7ec; }
+.wa-agent-status-badge.is-pending i { background: #c0a354; }
+.wa-agent-checklist { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 0; padding: 0; list-style: none; }
+.wa-agent-checklist li { display: flex; min-width: 0; align-items: flex-start; gap: 7px; padding: 8px 9px; background: #fff; border: 1px solid #e7eee9; border-radius: 8px; }
+.wa-agent-check-icon { display: grid; width: 18px; height: 18px; flex: 0 0 auto; place-items: center; border-radius: 50%; }
+.wa-agent-checklist li.is-ok .wa-agent-check-icon { color: #1d7a4a; background: #e3f4e9; }
+.wa-agent-checklist li.is-missing .wa-agent-check-icon { color: #aa8438; background: #f6edcf; }
+.wa-agent-checklist li > span:last-child { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.wa-agent-checklist strong { color: #344b3b; font-size: 9px; font-weight: 700; }
+.wa-agent-checklist small { overflow-wrap: anywhere; color: #87958c; font-size: 8px; line-height: 1.4; }
+.wa-agent-status-note { margin: 0; color: #718178; font-size: 8px; line-height: 1.5; }
+.wa-agent-status-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wa-agent-test-result { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px; border-radius: 9px; font-size: 9px; line-height: 1.5; }
+.wa-agent-test-result > span { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
+.wa-agent-test-result strong { font-size: 9px; }
+.wa-agent-test-result small { overflow-wrap: anywhere; font-size: 8px; }
+.wa-agent-test-result.is-ok { color: #2c5f43; background: #eef8f1; border: 1px solid #d8ecdf; }
+.wa-agent-test-result.is-ok > svg { flex: 0 0 auto; color: #2a9b67; }
+.wa-agent-test-result.is-error { color: #7a4a3a; background: #fdf3ee; border: 1px solid #f3ddd2; }
+.wa-agent-test-result.is-error > svg { flex: 0 0 auto; color: #c26a4a; }
+.wa-agent-test-time { display: inline-flex; align-items: center; gap: 4px; }
+@media (max-width: 620px) {
+  .wa-agent-checklist { grid-template-columns: 1fr; }
+  .wa-agent-status-actions .wa-primary-button, .wa-agent-status-actions .wa-secondary-button { width: 100%; }
+}
+
 .wa-provider-list { display: flex; flex-direction: column; gap: 8px; margin-top: 13px; }
 .wa-provider-row { display: flex; min-width: 0; align-items: center; gap: 12px; padding: 11px 12px; background: #fbfcfb; border: 1px solid #e8efea; border-radius: 10px; }
 .wa-provider-row.is-active { background: #f1f9f3; border-color: #d5ebdc; }

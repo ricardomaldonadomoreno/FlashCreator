@@ -1,11 +1,13 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Edit3, KeyRound, Plus, Power, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Check, CircleAlert, Clock3, Edit3, KeyRound, PlugZap, Plus, Power, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 
 type Provider = { id: string; provider: string; label: string; baseUrl: string; model: string; fallbackModels: string[]; fallbackFreeOnly: boolean; isActive: boolean; hasApiKey: boolean };
 type ModelOption = { id: string; name: string; contextLength: number | null; isFree: boolean };
+type ConnectionTestResult = { ok: true; provider: string; label: string; modelUsed: string; latencyMs: number; reply: string };
+type ConnectionTestError = { message: string; at: string };
 type Props = { locked: boolean };
 const providerOptions = [["openrouter", "OpenRouter"], ["openai", "OpenAI / GPT"], ["anthropic", "Anthropic / Claude"], ["google", "Google / Gemini"], ["groq", "Groq"], ["deepseek", "DeepSeek"], ["mistral", "Mistral"], ["together", "Together AI"], ["xai", "xAI"], ["openai-compatible", "API compatible con OpenAI"]] as const;
 
@@ -24,6 +26,9 @@ export default function AgentProviders({ locked }: Props) {
   const [saving, setSaving] = useState(false);
   const [savingFallbacks, setSavingFallbacks] = useState(false);
   const [form, setForm] = useState({ provider: "openrouter", label: "", apiKey: "", model: "", baseUrl: "" });
+  const [testingConnection, setTestingConnection] = useState(false);
+  const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  const [testError, setTestError] = useState<ConnectionTestError | null>(null);
 
   const loadProviders = async () => {
     if (!supabase) return;
@@ -35,6 +40,31 @@ export default function AgentProviders({ locked }: Props) {
     } finally { setLoading(false); }
   };
   useEffect(() => { void loadProviders(); }, []);
+
+  const activeProvider = providers.find(provider => provider.isActive) ?? null;
+  const providerName = (provider: Provider) => providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider;
+  const checklist = [
+    { label: "Proveedor activo", ok: Boolean(activeProvider), detail: activeProvider ? activeProvider.label : "Sin proveedor activo" },
+    { label: "Modelo definido", ok: Boolean(activeProvider?.model), detail: activeProvider?.model || "Falta elegir un modelo" },
+    { label: "API key guardada", ok: Boolean(activeProvider?.hasApiKey), detail: activeProvider?.hasApiKey ? "Cifrada en el servidor" : "Sin clave guardada" },
+  ];
+  const connectionReady = checklist.every(item => item.ok);
+
+  const testConnection = async () => {
+    if (!activeProvider || testingConnection) return;
+    setTestingConnection(true);
+    setTestResult(null);
+    setTestError(null);
+    try {
+      const result = await apiRequest<ConnectionTestResult>("/api/providers/test", { method: "POST", body: JSON.stringify({}) });
+      setTestResult(result);
+      toast.success("Conexión del agente verificada", { description: `${result.modelUsed} respondió en ${(result.latencyMs / 1000).toFixed(1)} s.` });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo probar la conexión.";
+      setTestError({ message, at: new Date().toISOString() });
+      toast.error("La conexión del agente falló", { description: message });
+    } finally { setTestingConnection(false); }
+  };
 
   const loadModels = async (provider: Provider) => {
     if (provider.provider !== "openrouter") {
@@ -127,6 +157,26 @@ export default function AgentProviders({ locked }: Props) {
     <section className="wa-connection-card" aria-label="Conexiones de agentes de IA">
       <div className="wa-card-heading"><div className="wa-provider-icon wa-openrouter-provider"><Sparkles size={20} /></div><div><h2>Parte 1 · Conexión del agente</h2><p>Administra tus proveedores y activa uno para preparar respuestas.</p></div></div>
       <div className="wa-provider-callout wa-ai-callout"><KeyRound size={16} /><span>Las API keys se cifran en el servidor. Después de guardar, la clave queda activa en segundo plano y nunca vuelve a mostrarse.</span></div>
+      <div className="wa-agent-status" aria-label="Estado del agente">
+        <div className="wa-agent-status-head">
+          <div>
+            <strong>Estado del agente</strong>
+            <span>{loading ? "Revisando tu conexión…" : connectionReady ? "Listo para generar borradores" : "Falta completar la conexión"}</span>
+          </div>
+          <span className={`wa-agent-status-badge ${connectionReady ? "is-ready" : "is-pending"}`}><i />{connectionReady ? "Conectado" : "Incompleto"}</span>
+        </div>
+        <ul className="wa-agent-checklist">
+          {checklist.map(item => <li key={item.label} className={item.ok ? "is-ok" : "is-missing"}><span className="wa-agent-check-icon">{item.ok ? <Check size={13} /> : <CircleAlert size={13} />}</span><span><strong>{item.label}</strong><small>{item.detail}</small></span></li>)}
+        </ul>
+        {activeProvider?.provider === "openrouter" && (activeProvider.fallbackModels?.length ?? 0) > 0 && <p className="wa-agent-status-note">Respaldo automático: {activeProvider.fallbackModels.length} modelo{activeProvider.fallbackModels.length === 1 ? "" : "s"} se probará si el principal llega a su límite.</p>}
+        <div className="wa-agent-status-actions">
+          <button type="button" className="wa-primary-button" onClick={() => void testConnection()} disabled={locked || !activeProvider || testingConnection}>{testingConnection ? <><RefreshCw size={14} className="wa-spin" /> Probando…</> : <><PlugZap size={14} /> Probar conexión</>}</button>
+          <Link href="/probaragente" className="wa-secondary-button"><Sparkles size={14} /> Probar agente</Link>
+        </div>
+        {testResult && <div className="wa-agent-test-result is-ok" role="status"><Check size={15} /><span><strong>Conexión verificada</strong><small>{testResult.label} · {testResult.modelUsed} · {(testResult.latencyMs / 1000).toFixed(1)} s · respondió “{testResult.reply}”</small></span></div>}
+        {testError && <div className="wa-agent-test-result is-error" role="alert"><CircleAlert size={15} /><span><strong>No se pudo conectar</strong><small>{testError.message}</small><small className="wa-agent-test-time"><Clock3 size={12} /> {new Date(testError.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</small></span></div>}
+        {!loading && !connectionReady && <p className="wa-field-hint">Completa el checklist para que la bandeja pueda pedir borradores a este proveedor.</p>}
+      </div>
       {loading ? <p className="wa-field-hint">Cargando proveedores…</p> : providers.length === 0 ? <p className="wa-field-hint">Todavía no tienes proveedores configurados.</p> : <div className="wa-provider-list">{providers.map(provider => <div className={`wa-provider-row ${provider.isActive ? "is-active" : ""}`} key={provider.id}><div><strong>{provider.label}</strong><small>{providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider} · {provider.model || "Modelo pendiente"}</small>{provider.provider === "openai-compatible" && <small>{provider.baseUrl}</small>}<span>API key guardada · cifrada</span>{provider.provider === "openrouter" && (provider.fallbackModels?.length ?? 0) > 0 && <small>{provider.fallbackModels.length} modelos de respaldo configurados</small>}{editingId === provider.id && <div className="wa-provider-edit">
         {provider.provider === "openai-compatible" && <label className="wa-form-field"><span className="wa-field-label">URL HTTPS de Chat Completions</span><input type="url" value={editBaseUrl} onChange={event => setEditBaseUrl(event.target.value)} placeholder="https://api.example.com/v1/chat/completions" /></label>}
         <div className="wa-provider-model-tools"><input value={modelSearch} onChange={event => setModelSearch(event.target.value)} placeholder="Buscar modelo por nombre o ID" aria-label="Buscar modelo" /><button type="button" className="wa-secondary-button" onClick={() => void loadModels(provider)} disabled={loadingModels}><RefreshCw size={13} /> {loadingModels ? "Cargando…" : "Actualizar lista"}</button></div>

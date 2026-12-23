@@ -404,6 +404,34 @@ export function registerApiRoutes(app: Express) {
     return res.status(204).send();
   }));
 
+  app.post("/api/providers/test", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,label").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
+    if (!provider) return jsonError(res, 409, "No hay un proveedor activo. Agrega uno y selecciónalo como agente principal.");
+    if (!provider.encrypted_api_key) return jsonError(res, 409, "El proveedor activo no tiene una API key guardada.");
+    if (!provider.model) return jsonError(res, 409, "El proveedor activo no tiene un modelo definido. Edita su modelo y guárdalo.");
+    if (!SUPPORTED_PROVIDERS.has(provider.provider)) return jsonError(res, 501, `El proveedor «${provider.provider}» todavía no tiene un adaptador configurado.`);
+    const startedAt = Date.now();
+    try {
+      const { response, result, model: modelUsed } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), {
+        temperature: 0,
+        max_tokens: 16,
+        messages: [
+          { role: "system", content: "Responde únicamente con la palabra: OK" },
+          { role: "user", content: "Confirma que la conexión funciona respondiendo únicamente: OK" },
+        ],
+      }, provider.model, provider.base_url, []);
+      const latencyMs = Date.now() - startedAt;
+      if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
+      const reply = result.choices?.[0]?.message?.content;
+      if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor respondió, pero sin contenido legible. Revisa el modelo seleccionado.");
+      return res.json({ ok: true, provider: provider.provider, label: provider.label, modelUsed: modelUsed || provider.model, latencyMs, reply: reply.trim().slice(0, 120) });
+    } catch {
+      return jsonError(res, 502, "No se pudo contactar el proveedor o descifrar la clave. Revisa la API key y el modelo.");
+    }
+  }));
+
   app.get("/api/agent-config", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
