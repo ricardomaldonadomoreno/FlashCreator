@@ -36,4 +36,9 @@ describe("OpenRouter automatic model fallback", () => {
     expect(shouldTryNextModel(401, { error: { message: "Invalid API key" } })).toBe(false);
     expect(shouldTryNextModel(404, { error: { message: "Resource not found" } })).toBe(false);
   });
+
+  it("tries the next model when a specific model rejects the request shape", () => {
+    expect(shouldTryNextModel(400, { error: { message: "The toolcall model requires a non-empty 'tools' array; it can only respond with a tool choice" } })).toBe(true);
+    expect(shouldTryNextModel(400, { error: { message: "This model does not support temperature" } })).toBe(true);
+  });
 });
