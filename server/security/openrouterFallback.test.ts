@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isModelLimitError } from "./openrouterFallback.js";
+import { isModelLimitError, shouldTryNextModel } from "./openrouterFallback.js";
 
 describe("OpenRouter automatic model fallback", () => {
   it("falls back for model rate limits and free-model quotas", () => {
@@ -20,5 +20,20 @@ describe("OpenRouter automatic model fallback", () => {
     expect(isModelLimitError(400, { error: { message: "Invalid request" } })).toBe(false);
     expect(isModelLimitError(401, { error: { message: "Invalid API key" } })).toBe(false);
     expect(isModelLimitError(429, { error: { message: "Request failed" } })).toBe(false);
+  });
+
+  it("tries the next model on routing 404, generic provider 429, and 5xx", () => {
+    expect(shouldTryNextModel(404, { error: { message: "No endpoints found that can handle the requested parameters. To learn more about provider routing, visit: https://openrouter.ai/docs/guides/routing/provider-selection" } })).toBe(true);
+    expect(shouldTryNextModel(429, { error: { message: "Provider returned error" } })).toBe(true);
+    expect(shouldTryNextModel(429, { error: { message: "Rate limit exceeded for this model" } })).toBe(true);
+    expect(shouldTryNextModel(503, { error: { message: "Service unavailable" } })).toBe(true);
+  });
+
+  it("does not advance on account, billing, credential, or bad-request errors", () => {
+    expect(shouldTryNextModel(429, { error: { message: "Insufficient credits" } })).toBe(false);
+    expect(shouldTryNextModel(429, { error: { message: "Account quota limit exceeded" } })).toBe(false);
+    expect(shouldTryNextModel(400, { error: { message: "Invalid request" } })).toBe(false);
+    expect(shouldTryNextModel(401, { error: { message: "Invalid API key" } })).toBe(false);
+    expect(shouldTryNextModel(404, { error: { message: "Resource not found" } })).toBe(false);
   });
 });

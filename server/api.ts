@@ -5,7 +5,7 @@ import { parseMetaSignupSession } from "./security/metaEmbeddedSignup.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 import { readPublicWebPage } from "./security/publicWebPage.js";
 import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./security/openrouterModels.js";
-import { isModelLimitError } from "./security/openrouterFallback.js";
+import { isModelLimitError, shouldTryNextModel } from "./security/openrouterFallback.js";
 
 type Express = any;
 type NextFunction = any;
@@ -88,21 +88,37 @@ async function readStreamingResponse(response: Response): Promise<any> {
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = []) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
   const candidates = [preferredModel, ...fallbackModels.filter((model, index) => model && model !== preferredModel && fallbackModels.indexOf(model) === index)].slice(0, 4);
+  const attempts: Array<{ stream: boolean }> = [{ stream: true }, { stream: false }];
+  let lastResponse: any = null;
+  let lastResult: any = null;
+  let lastModel = candidates[0] ?? preferredModel;
   for (let index = 0; index < candidates.length; index++) {
     const model = candidates[index];
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ...payload, model, stream: true, provider: { allow_fallbacks: true, require_parameters: true } }),
-    });
-    const result: any = await readStreamingResponse(response);
-    const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-    if (response.status === 400 && detail.includes("modalities") && detail.includes("audio")) {
-      result.error.message = `El modelo activo (${model}) admite salida de audio y no es apto para este chat de texto. Ve a Ajustes y selecciona un modelo con salida exclusivamente de texto.`;
+    for (let attempt = 0; attempt < attempts.length; attempt++) {
+      const { stream } = attempts[attempt];
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...payload, model, stream, provider: { allow_fallbacks: true, require_parameters: false } }),
+      });
+      const result: any = await readStreamingResponse(response);
+      const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
+      if (response.status === 400 && detail.includes("modalities") && detail.includes("audio")) {
+        result.error.message = `El modelo activo (${model}) admite salida de audio y no es apto para este chat de texto. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
+      }
+      lastResponse = response;
+      lastResult = result;
+      lastModel = model;
+      if (response.ok) return { response, result, model, usedFallback: index > 0 };
+      if (!shouldTryNextModel(response.status, result)) return { response, result, model, usedFallback: index > 0 };
     }
-    if (response.ok || !isModelLimitError(response.status, result) || index === candidates.length - 1) return { response, result, model, usedFallback: index > 0 };
   }
-  throw new Error("No hay modelos disponibles para la solicitud.");
+  const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
+  const summary = lastDetail ? ` (${lastModel}: ${lastDetail})` : "";
+  if (lastResult?.error && typeof lastResult.error === "object") {
+    lastResult.error.message = `Ningún modelo de la cadena respondió. Último error${summary}. Revisa los modelos de respaldo en Ajustes > Agente o prueba conexión de nuevo en unos segundos.`;
+  }
+  return { response: lastResponse ?? new Response(JSON.stringify({ error: { message: "No hay modelos disponibles para la solicitud." } }), { status: 502, headers: { "Content-Type": "application/json" } }), result: lastResult ?? { error: { message: "No hay modelos disponibles para la solicitud." } }, model: lastModel, usedFallback: candidates.length > 1 };
 }
 
 async function fetchOpenRouterTextChatModels(apiKey: string) {
