@@ -159,12 +159,17 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
       });
       const result: any = await readStreamingResponse(response);
       const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-      if (response.status === 400 && detail.includes("modalities") && detail.includes("audio")) {
-        result.error.message = `El modelo activo (${model}) admite salida de audio y no es apto para este chat de texto. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
-      }
       lastResponse = response;
       lastResult = result;
       lastModel = model;
+      // Un modelo del catálogo puede declarar salida de texto pero OpenRouter
+      // lo rechaza por audio al generar: no es apto para este chat, así que
+      // se salta al siguiente modelo gratuito de la cadena en vez de cortar.
+      if (response.status === 400 && detail.includes("modalities") && detail.includes("audio")) {
+        if (index < candidates.length - 1) break;
+        result.error.message = `El modelo activo (${model}) admite salida de audio y no es apto para este chat de texto. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
+        return { response, result, model, usedFallback: index > 0 };
+      }
       if (response.ok) {
         // Algunos modelos gratuitos responden 200 pero sin texto (p. ej.
         // solo razonamiento en streaming): no cortar la cadena, seguir
