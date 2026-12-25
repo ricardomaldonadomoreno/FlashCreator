@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasAudioOutput, isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, selectDynamicFreeChatModels } from "./openrouterModels.js";
+import { hasAudioOutput, isAutomaticFreeChain, isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, resolveOpenRouterChain, selectDynamicFreeChatModels } from "./openrouterModels.js";
 
 describe("OpenRouter text chat model filtering", () => {
   it("requests models that expose the chat completions endpoint", () => {
@@ -103,5 +103,27 @@ describe("OpenRouter text chat model filtering", () => {
   it("returns an empty chain when the catalog has no usable free chat models", () => {
     expect(selectDynamicFreeChatModels([], [], 8)).toEqual([]);
     expect(selectDynamicFreeChatModels([chat("vendor/paid", { pricing: { prompt: "2", completion: "2" } })], [], 8)).toEqual([]);
+  });
+
+  it("automatic mode ignores any saved fixed model and starts from the first free model OpenRouter sends", () => {
+    const catalog = [chat("vendor/free-b"), chat("vendor/free-a"), chat("vendor/paid", { pricing: { prompt: "1", completion: "1" } })];
+    // Un valor viejo guardado (p. ej. el router) no altera nada: ni punto
+    // de inicio ni orden. La cadena es la lista tal como llegó.
+    const withSaved = resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-a", fallback_models: [], fallback_free_only: true }, catalog);
+    expect(withSaved.model).toBe("vendor/free-b");
+    expect(withSaved.fallbackModels).toEqual(["vendor/free-a"]);
+    // Sin modelo guardado también funciona igual.
+    const withoutSaved = resolveOpenRouterChain({ provider: "openrouter", model: "", fallback_models: [], fallback_free_only: true }, catalog);
+    expect(withoutSaved).toEqual(withSaved);
+    // Si el catálogo no responde, no se inventa ningún modelo fijo.
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-a", fallback_models: [], fallback_free_only: true }, null)).toEqual({ model: "", fallbackModels: [] });
+    expect(isAutomaticFreeChain({ provider: "openrouter", fallback_free_only: true })).toBe(true);
+    expect(isAutomaticFreeChain({ provider: "openrouter", fallback_free_only: false })).toBe(false);
+    expect(isAutomaticFreeChain({ provider: "openai", fallback_free_only: true })).toBe(false);
+  });
+
+  it("legacy mode keeps the saved model and saved fallbacks for non-automatic providers", () => {
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/chosen", fallback_models: ["vendor/backup"], fallback_free_only: false }, [])).toEqual({ model: "vendor/chosen", fallbackModels: ["vendor/backup"] });
+    expect(resolveOpenRouterChain({ provider: "openai", model: "gpt-x", fallback_models: [], fallback_free_only: true }, [])).toEqual({ model: "gpt-x", fallbackModels: [] });
   });
 });
