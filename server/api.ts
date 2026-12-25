@@ -262,6 +262,30 @@ function buildAgentSystemPrompt(options: { intro: string; skills: AgentSkill[]; 
   return `${options.intro}\n${instructionsBlock}\n\nInformación general:\n${options.generalKnowledge || "No hay información general cargada."}\n\nCatálogo:\n${catalog}\n\n${options.closing}`;
 }
 
+type AgentReplyResult = { reply: string; modelUsed: string; usedFallback: boolean; skillsUsed: string[]; estimatedSkillTokens: number; estimatedFullSkillTokens: number };
+
+async function generateAgentReply(db: Supabase, ownerId: string, message: string, history: Array<{ role: string; content: string }>): Promise<AgentReplyResult> {
+  const { data: provider } = await db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,fallback_models,fallback_free_only").eq("owner_id", ownerId).eq("is_active", true).maybeSingle();
+  if (!provider?.encrypted_api_key || !provider.model) throw new Error("no_provider_configured");
+  const [{ data: config }, { data: products }] = await Promise.all([
+    db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
+    db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),
+  ]);
+  const skills = await loadAgentSkills(db, ownerId);
+  const recentText = history.map(item => item.content).join("\n");
+  const selection = skills.length ? selectSkills(skills, message, recentText) : null;
+  const systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
+  const { response, result, model: modelUsed } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 700, messages: [
+      { role: "system", content: systemPrompt },
+      ...history,
+      { role: "user", content: message },
+    ] }, provider.model, provider.base_url, provider.fallback_models ?? []);
+  if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
+  const reply = result.choices?.[0]?.message?.content;
+  if (typeof reply !== "string" || !reply.trim()) throw new Error("empty_provider_reply");
+  return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== provider.model, skillsUsed: selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [], estimatedSkillTokens: selection?.estimatedTokens ?? 0, estimatedFullSkillTokens: selection?.estimatedFullTokens ?? 0 };
+}
+
 function parseDate(value: unknown): string {
   const seconds = typeof value === "string" ? Number(value) : Number.NaN;
   return Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : new Date().toISOString();
@@ -499,13 +523,13 @@ export function registerApiRoutes(app: Express) {
     const auth = await requireUser(req, res);
     if (!auth) return;
     const [{ data: config }, { data: products, error }] = await Promise.all([
-      auth.db.from("agent_config").select("agent_instructions,general_knowledge,updated_at").eq("owner_id", auth.id).maybeSingle(),
+      auth.db.from("agent_config").select("agent_instructions,general_knowledge,public_slug,public_chat_enabled,public_display_name,updated_at").eq("owner_id", auth.id).maybeSingle(),
       auth.db.from("agent_products").select("id,owner_id,position,title,keywords,description,price,currency,product_type,web_url,availability,extra_details,is_active,updated_at").eq("owner_id", auth.id).order("position", { ascending: true }),
     ]);
     if (error) return jsonError(res, 500, "No se pudo cargar el conocimiento del agente.");
     const productRows = products as AgentProduct[] ?? [];
     const updatedAt = [config?.updated_at, ...productRows.map(product => product.updated_at)].filter((value): value is string => typeof value === "string").reduce((latest, value) => Date.parse(value) > Date.parse(latest) ? value : latest, "") || null;
-    return res.json({ agentInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", updatedAt, products: productRows.map(productView) });
+    return res.json({ agentInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", publicSlug: config?.public_slug ?? null, publicChatEnabled: config?.public_chat_enabled ?? false, publicDisplayName: config?.public_display_name ?? "", updatedAt, products: productRows.map(productView) });
   }));
 
   app.put("/api/agent-config", asyncRoute(async (req, res) => {
@@ -516,6 +540,26 @@ export function registerApiRoutes(app: Express) {
     const { data, error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, agent_instructions: agentInstructions, general_knowledge: generalKnowledge }, { onConflict: "owner_id" }).select("updated_at").single();
     if (error) return jsonError(res, 500, "No se pudo guardar la configuración del agente.");
     return res.json({ saved: true, updatedAt: data.updated_at });
+  }));
+
+  app.get("/api/agent-config/public", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const { data, error } = await auth.db.from("agent_config").select("public_slug,public_chat_enabled,public_display_name").eq("owner_id", auth.id).maybeSingle();
+    if (error) return jsonError(res, 500, "No se pudo cargar el enlace público.");
+    return res.json({ publicSlug: data?.public_slug ?? null, publicChatEnabled: data?.public_chat_enabled ?? false, publicDisplayName: data?.public_display_name ?? "" });
+  }));
+
+  app.put("/api/agent-config/public", asyncRoute(async (req, res) => {
+    const auth = await requireUser(req, res);
+    if (!auth) return;
+    const rawSlug = typeof req.body?.slug === "string" ? req.body.slug.trim().toLowerCase() : "";
+    const enabled = req.body?.enabled === true;
+    const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 80) : "";
+    if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(rawSlug)) return jsonError(res, 400, "Elige un enlace de 3 a 40 caracteres: solo letras minúsculas, números y guiones, empezando con letra o número.");
+    const { data, error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, public_slug: rawSlug, public_chat_enabled: enabled, public_display_name: displayName }, { onConflict: "owner_id" }).select("public_slug,public_chat_enabled,public_display_name").single();
+    if (error) return jsonError(res, 500, error.code === "23505" ? "Ese enlace ya lo usa otro negocio. Elige otro." : "No se pudo guardar el enlace público.");
+    return res.json({ publicSlug: data.public_slug, publicChatEnabled: data.public_chat_enabled, publicDisplayName: data.public_display_name });
   }));
 
   app.get("/api/agent-skills", asyncRoute(async (req, res) => {
@@ -726,25 +770,48 @@ export function registerApiRoutes(app: Express) {
     const message = asText(req.body?.message, 4000);
     const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
     if (!message) return jsonError(res, 400, "Escribe un mensaje para probar el agente.");
-    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,fallback_models,fallback_free_only").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
-    const [{ data: config }, { data: products }] = await Promise.all([
-      auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
-      auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
-    ]);
-    if (!provider?.encrypted_api_key || !provider.model) return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
-    const skills = await loadAgentSkills(auth.db, auth.id);
-    const recentText = history.map((item: any) => item.content).join("\n");
-    const selection = skills.length ? selectSkills(skills, message, recentText) : null;
-    const systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
-    const { response, result, model: modelUsed } = await requestProvider(provider.provider, decryptSecret(provider.encrypted_api_key), { temperature: 0.5, max_tokens: 700, messages: [
-        { role: "system", content: systemPrompt },
-        ...history,
-        { role: "user", content: message },
-      ] }, provider.model, provider.base_url, provider.fallback_models ?? []);
-    if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
-    const reply = result.choices?.[0]?.message?.content;
-    if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
-    return res.json({ reply: reply.trim(), modelUsed, usedFallback: modelUsed !== provider.model, skillsUsed: selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [], estimatedSkillTokens: selection?.estimatedTokens ?? 0, estimatedFullSkillTokens: selection?.estimatedFullTokens ?? 0 });
+    try {
+      const result = await generateAgentReply(auth.db, auth.id, message, history);
+      return res.json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
+      if (error instanceof Error && error.message.startsWith("provider_http_")) {
+        const status = Number(error.message.split(":")[0].replace("provider_http_", "")) || 502;
+        let detail: any = {};
+        try { detail = JSON.parse(error.message.slice(error.message.indexOf(":") + 1)); } catch { detail = {}; }
+        return jsonError(res, 502, providerErrorMessage(detail, status));
+      }
+      return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
+    }
+  }));
+
+  app.get("/api/public-chat/:slug", asyncRoute(async (req, res) => {
+    const db = adminClient();
+    if (!db) return jsonError(res, 503, "El chat web todavía no está disponible.");
+    const slug = String(req.params.slug ?? "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return jsonError(res, 404, "Este chat no existe.");
+    const { data, error } = await db.from("agent_config").select("public_display_name,public_chat_enabled").eq("public_slug", slug).maybeSingle();
+    if (error || !data || !data.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.");
+    return res.json({ displayName: data.public_display_name || "Nuestro agente", enabled: true });
+  }));
+
+  app.post("/api/public-chat/:slug/messages", asyncRoute(async (req, res) => {
+    const db = adminClient();
+    if (!db) return jsonError(res, 503, "El chat web todavía no está disponible.");
+    const slug = String(req.params.slug ?? "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return jsonError(res, 404, "Este chat no existe.");
+    const message = asText(req.body?.message, 4000);
+    if (!message) return jsonError(res, 400, "Escribe un mensaje.");
+    const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
+    const { data: config, error } = await db.from("agent_config").select("owner_id,public_chat_enabled").eq("public_slug", slug).maybeSingle();
+    if (error || !config || !config.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.");
+    try {
+      const result = await generateAgentReply(db, config.owner_id, message, history);
+      return res.json({ reply: result.reply });
+    } catch (error) {
+      if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Este negocio aún no activó su agente.");
+      return jsonError(res, 502, "No se pudo generar la respuesta. Inténtalo de nuevo.");
+    }
   }));
 
   app.get("/api/meta/config", asyncRoute(async (req, res) => {

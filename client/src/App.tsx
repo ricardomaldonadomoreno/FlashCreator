@@ -9,6 +9,7 @@ import KnowledgeSettings from "@/pages/settings/KnowledgeSettings";
 import Landing from "@/pages/Landing";
 import AuthPage from "@/pages/AuthPage";
 import AgentTest from "@/pages/AgentTest";
+import PublicChat from "@/pages/PublicChat";
 import { Redirect, Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AuthGate from "./components/AuthGate";
@@ -27,6 +28,7 @@ function Router() {
       <Route path="/ajustes"><Redirect to="/ajustes/whatsapp" /></Route>
       <Route path="/prueba-agente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/probaragente"><AuthGate><AgentTest /></AuthGate></Route>
+      <Route path="/chat/:slug" component={PublicChat} />
       <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
