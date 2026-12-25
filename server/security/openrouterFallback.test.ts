@@ -41,4 +41,14 @@ describe("OpenRouter automatic model fallback", () => {
     expect(shouldTryNextModel(400, { error: { message: "The toolcall model requires a non-empty 'tools' array; it can only respond with a tool choice" } })).toBe(true);
     expect(shouldTryNextModel(400, { error: { message: "This model does not support temperature" } })).toBe(true);
   });
+
+  it("advances on free-model daily quota errors (402/429) but not on real billing blocks", () => {
+    expect(isModelLimitError(402, { error: { message: "Daily free model quota exceeded" } })).toBe(true);
+    expect(isModelLimitError(402, { error: { message: "Free model limit reached for this model today" } })).toBe(true);
+    expect(isModelLimitError(429, { error: { message: "Free models per day limit exceeded" } })).toBe(true);
+    expect(shouldTryNextModel(402, { error: { message: "Payment required: daily free limit for this model" } })).toBe(true);
+    expect(shouldTryNextModel(402, { error: { message: "Insufficient credits" } })).toBe(false);
+    expect(isModelLimitError(402, { error: { message: "Insufficient credits" } })).toBe(false);
+    expect(isModelLimitError(402, { error: { message: "Account billing limit exceeded" } })).toBe(false);
+  });
 });
