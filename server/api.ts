@@ -102,6 +102,16 @@ async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
 }
 
 /**
+ * OpenRouter rota sus modelos gratuitos sin avisar (día, usuario, región).
+ * Cuando una llamada salta de modelo por un fallo de cuota/disponibilidad,
+ * la lista en caché puede ya estar vieja: se invalida para que la próxima
+ * resolución vuelva a pedir el catálogo vigente en vez de esperar el TTL.
+ */
+function invalidateOpenRouterCatalog() {
+  openRouterCatalogCache = null;
+}
+
+/**
  * Modelo inicial y cadena de respaldo para una llamada, resueltos al momento.
  * Con «Cadena automática de modelos gratuitos» activa NO hay modelo
  * principal elegido a mano: el único filtro válido es ese toggle. La
@@ -167,6 +177,7 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
       // este chat, así que se salta al siguiente modelo gratuito de la
       // cadena en vez de cortar con el error del primer modelo.
       if (response.status === 400 && detail.includes("modalit")) {
+        invalidateOpenRouterCatalog();
         if (index < candidates.length - 1) break;
         result.error.message = `El modelo activo (${model}) no es apto para este chat de texto por su modalidad de salida. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
         return { response, result, model, usedFallback: index > 0 };
@@ -181,6 +192,10 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
         return { response, result, model, usedFallback: index > 0 };
       }
       if (!shouldTryNextModel(response.status, result)) return { response, result, model, usedFallback: index > 0 };
+      // Hubo un fallo que hace saltar al siguiente modelo: la lista que
+      // traíamos puede estar rotada. Se invalida la caché para que la
+      // próxima llamada consulte el catálogo fresco de OpenRouter.
+      invalidateOpenRouterCatalog();
     }
   }
   const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
