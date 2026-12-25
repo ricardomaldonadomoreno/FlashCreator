@@ -17,14 +17,12 @@ export default function AgentProviders({ locked }: Props) {
   const [editingId, setEditingId] = useState("");
   const [editModel, setEditModel] = useState("");
   const [editBaseUrl, setEditBaseUrl] = useState("");
-  const [editFallbackModels, setEditFallbackModels] = useState<string[]>([]);
   const [editFallbackFreeOnly, setEditFallbackFreeOnly] = useState(true);
   const [modelSearch, setModelSearch] = useState("");
   const [models, setModels] = useState<ModelOption[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [saving, setSaving] = useState(false);
-  const [savingFallbacks, setSavingFallbacks] = useState(false);
   const [form, setForm] = useState({ provider: "openrouter", label: "", apiKey: "", model: "", baseUrl: "" });
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
@@ -85,7 +83,6 @@ export default function AgentProviders({ locked }: Props) {
     setEditingId(provider.id);
     setEditModel(provider.model);
     setEditBaseUrl(provider.baseUrl);
-    setEditFallbackModels(provider.fallbackModels ?? []);
     setEditFallbackFreeOnly(provider.fallbackFreeOnly ?? true);
     setModelSearch("");
     setModels([]);
@@ -104,7 +101,7 @@ export default function AgentProviders({ locked }: Props) {
       const result = await apiRequest<{ provider: Provider }>("/api/providers", { method: "POST", body: JSON.stringify({ ...form, isActive: providers.length === 0 }) });
       setProviders(current => [result.provider, ...current.map(item => ({ ...item, isActive: result.provider.isActive ? false : item.isActive }))]);
       setForm({ provider: "openrouter", label: "", apiKey: "", model: "", baseUrl: "" }); setShowForm(false);
-      setEditingId(result.provider.id); setEditModel(result.provider.model); setEditFallbackModels([]); setEditFallbackFreeOnly(true); setModelSearch(""); setModels([]);
+      setEditingId(result.provider.id); setEditModel(result.provider.model); setEditFallbackFreeOnly(true); setModelSearch(""); setModels([]);
       void loadModels(result.provider);
       toast.success("Proveedor guardado", { description: "La API key quedó cifrada y no volverá a mostrarse." });
     } catch (error) { toast.error("No se pudo guardar el proveedor", { description: error instanceof Error ? error.message : "Verifica la configuración." }); }
@@ -114,29 +111,10 @@ export default function AgentProviders({ locked }: Props) {
   const saveModel = async (provider: Provider) => {
     if (!editModel.trim()) { toast.error("Selecciona o escribe un ID de modelo"); return; }
     try {
-      const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ model: editModel.trim(), isActive: true, ...(provider.provider === "openai-compatible" ? { baseUrl: editBaseUrl.trim() } : {}) }) });
+      const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ model: editModel.trim(), isActive: true, ...(provider.provider === "openrouter" ? { fallbackFreeOnly: editFallbackFreeOnly } : {}), ...(provider.provider === "openai-compatible" ? { baseUrl: editBaseUrl.trim() } : {}) }) });
       setProviders(current => current.map(item => item.id === result.provider.id ? result.provider : { ...item, isActive: false })); setEditingId("");
-      toast.success("Modelo guardado y agente activado");
+      toast.success("Modelo guardado y agente activado", { description: provider.provider === "openrouter" && editFallbackFreeOnly ? "Se usarán solo modelos gratuitos; la cadena se actualiza sola desde OpenRouter." : undefined });
     } catch (error) { toast.error("No se pudo guardar el modelo", { description: error instanceof Error ? error.message : "Verifica el servidor." }); }
-  };
-
-  const saveFallbacks = async (provider: Provider) => {
-    setSavingFallbacks(true);
-    try {
-      const result = await apiRequest<{ provider: Provider }>(`/api/providers/${provider.id}`, { method: "PATCH", body: JSON.stringify({ fallbackModels: editFallbackModels, fallbackFreeOnly: editFallbackFreeOnly }) });
-      setProviders(current => current.map(item => item.id === result.provider.id ? result.provider : item));
-      setEditFallbackModels(result.provider.fallbackModels ?? []);
-      toast.success("Respaldo automático guardado", { description: `${result.provider.fallbackModels?.length ?? 0} modelos en orden de prioridad.` });
-    } catch (error) { toast.error("No se pudieron guardar los respaldos", { description: error instanceof Error ? error.message : "Verifica la configuración." }); }
-    finally { setSavingFallbacks(false); }
-  };
-
-  const toggleFallback = (modelId: string, checked: boolean) => {
-    setEditFallbackModels(current => {
-      if (!checked) return current.filter(id => id !== modelId);
-      if (current.length >= 3) { toast.info("Puedes elegir hasta tres modelos de respaldo."); return current; }
-      return [...current, modelId];
-    });
   };
 
   const activate = async (provider: Provider) => {
@@ -168,7 +146,7 @@ export default function AgentProviders({ locked }: Props) {
         <ul className="wa-agent-checklist">
           {checklist.map(item => <li key={item.label} className={item.ok ? "is-ok" : "is-missing"}><span className="wa-agent-check-icon">{item.ok ? <Check size={13} /> : <CircleAlert size={13} />}</span><span><strong>{item.label}</strong><small>{item.detail}</small></span></li>)}
         </ul>
-        {activeProvider?.provider === "openrouter" && (activeProvider.fallbackModels?.length ?? 0) > 0 && <p className="wa-agent-status-note">Respaldo automático: {activeProvider.fallbackModels.length} modelo{activeProvider.fallbackModels.length === 1 ? "" : "s"} se probará si el principal llega a su límite.</p>}
+        {activeProvider?.provider === "openrouter" && activeProvider.fallbackFreeOnly !== false && <p className="wa-agent-status-note">Solo modelos gratuitos: si el modelo actual se agota o deja de estar disponible, se probarán automáticamente otros modelos gratuitos vigentes en OpenRouter. Sin cargos.</p>}
         <div className="wa-agent-status-actions">
           <button type="button" className="wa-primary-button" onClick={() => void testConnection()} disabled={locked || !activeProvider || testingConnection}>{testingConnection ? <><RefreshCw size={14} className="wa-spin" /> Probando…</> : <><PlugZap size={14} /> Probar conexión</>}</button>
           <Link href="/probaragente" className="wa-secondary-button"><Sparkles size={14} /> Probar agente</Link>
@@ -177,26 +155,18 @@ export default function AgentProviders({ locked }: Props) {
         {testError && <div className="wa-agent-test-result is-error" role="alert"><CircleAlert size={15} /><span><strong>No se pudo conectar</strong><small>{testError.message}</small><small className="wa-agent-test-time"><Clock3 size={12} /> {new Date(testError.at).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</small></span></div>}
         {!loading && !connectionReady && <p className="wa-field-hint">Completa el checklist para que la bandeja pueda pedir borradores a este proveedor.</p>}
       </div>
-      {loading ? <p className="wa-field-hint">Cargando proveedores…</p> : providers.length === 0 ? <p className="wa-field-hint">Todavía no tienes proveedores configurados.</p> : <div className="wa-provider-list">{providers.map(provider => <div className={`wa-provider-row ${provider.isActive ? "is-active" : ""}`} key={provider.id}><div><strong>{provider.label}</strong><small>{providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider} · {provider.model || "Modelo pendiente"}</small>{provider.provider === "openai-compatible" && <small>{provider.baseUrl}</small>}<span>API key guardada · cifrada</span>{provider.provider === "openrouter" && (provider.fallbackModels?.length ?? 0) > 0 && <small>{provider.fallbackModels.length} modelos de respaldo configurados</small>}{editingId === provider.id && <div className="wa-provider-edit">
+      {loading ? <p className="wa-field-hint">Cargando proveedores…</p> : providers.length === 0 ? <p className="wa-field-hint">Todavía no tienes proveedores configurados.</p> : <div className="wa-provider-list">{providers.map(provider => <div className={`wa-provider-row ${provider.isActive ? "is-active" : ""}`} key={provider.id}><div><strong>{provider.label}</strong><small>{providerOptions.find(([value]) => value === provider.provider)?.[1] ?? provider.provider} · {provider.model || "Modelo pendiente"}</small>{provider.provider === "openai-compatible" && <small>{provider.baseUrl}</small>}<span>API key guardada · cifrada</span>{provider.provider === "openrouter" && provider.fallbackFreeOnly !== false && <small>Solo modelos gratuitos · cadena automática</small>}{editingId === provider.id && <div className="wa-provider-edit">
         {provider.provider === "openai-compatible" && <label className="wa-form-field"><span className="wa-field-label">URL HTTPS de Chat Completions</span><input type="url" value={editBaseUrl} onChange={event => setEditBaseUrl(event.target.value)} placeholder="https://api.example.com/v1/chat/completions" /></label>}
         <div className="wa-provider-model-tools"><input value={modelSearch} onChange={event => setModelSearch(event.target.value)} placeholder="Buscar modelo por nombre o ID" aria-label="Buscar modelo" /><button type="button" className="wa-secondary-button" onClick={() => void loadModels(provider)} disabled={loadingModels}><RefreshCw size={13} /> {loadingModels ? "Cargando…" : "Actualizar lista"}</button></div>
         <select value={editModel} onChange={event => setEditModel(event.target.value)} aria-label="Seleccionar ID del modelo"><option value="">Selecciona un modelo disponible</option>{filteredModels.map(model => <option value={model.id} key={model.id}>{model.isFree ? "[GRATIS] " : ""}{model.name} · {model.id}</option>)}</select>
         <input value={editModel} onChange={event => setEditModel(event.target.value)} placeholder="También puedes escribir el ID exacto" aria-label="ID del modelo" />
         <button type="button" className="wa-primary-button" onClick={() => void saveModel(provider)} disabled={locked}>Guardar modelo principal</button>
         {provider.provider === "openrouter" && <div className="wa-fallback-settings">
-          <strong>Respaldo automático</strong>
-          <p>Si el modelo principal devuelve un límite temporal de uso, probará estos modelos en orden. No se cambiará ante errores de clave ni de créditos generales.</p>
-          <label className="wa-fallback-free-toggle"><input type="checkbox" checked={editFallbackFreeOnly} onChange={event => { const checked = event.target.checked; setEditFallbackFreeOnly(checked); if (checked) setEditFallbackModels(current => current.filter(id => models.find(model => model.id === id)?.isFree)); }} />Usar solo modelos gratuitos <small>(recomendado)</small></label>
+          <strong>Cadena automática de modelos gratuitos</strong>
+          <p>OpenRouter rota sus modelos gratuitos por día, usuario y región. No eliges respaldos: en cada mensaje la app consulta el catálogo vigente y, si tu modelo se agota o deja de estar disponible, salta sola a otros modelos gratuitos que OpenRouter exponga en ese momento. No se cambiará ante errores de clave.</p>
+          <label className="wa-fallback-free-toggle"><input type="checkbox" checked={editFallbackFreeOnly} onChange={event => setEditFallbackFreeOnly(event.target.checked)} />Usar solo modelos gratuitos <small>(recomendado)</small></label>
           {!editFallbackFreeOnly && <p className="wa-field-hint">Los modelos de pago pueden generar cargos según tu cuenta de OpenRouter.</p>}
-          <div className="wa-fallback-model-list" style={{ maxHeight: 260, overflowY: "auto" }}>
-            {filteredModels.filter(model => model.id !== editModel && (!editFallbackFreeOnly || model.isFree)).map(model => {
-              const checked = editFallbackModels.includes(model.id);
-              return <label key={model.id} className="wa-fallback-option"><input type="checkbox" checked={checked} disabled={!checked && editFallbackModels.length >= 3} onChange={event => toggleFallback(model.id, event.target.checked)} /><span>{model.isFree ? "[GRATIS] " : ""}{model.name}</span><small>{model.id}</small></label>;
-            })}
-            {!loadingModels && filteredModels.length === 0 && <small>Carga o busca modelos para elegir respaldos.</small>}
-          </div>
-          <small>Seleccionados: {editFallbackModels.length}/3. El orden de selección es el orden de intento.</small>
-          <button type="button" className="wa-secondary-button" onClick={() => void saveFallbacks(provider)} disabled={locked || savingFallbacks || loadingModels}>{savingFallbacks ? "Guardando…" : "Guardar configuración de respaldo"}</button>
+          {editFallbackFreeOnly && <p className="wa-field-hint">Con esta opción activa nunca se probará un modelo de pago: si el catálogo no responde, solo se intentará tu modelo elegido.</p>}
         </div>}
         {models.length > 0 && <small>{filteredModels.length} modelos mostrados de {models.length}. Si no aparece uno, usa su ID exacto en el campo inferior.</small>}
       </div>}</div><div className="wa-card-actions"><span className={provider.isActive ? "wa-status-connected" : "wa-status-pending"}>{provider.isActive ? "Activo" : "Inactivo"}</span>{!provider.isActive && <button type="button" className="wa-secondary-button" onClick={() => void activate(provider)} disabled={locked}><Power size={14} /> Activar</button>}<button type="button" className="wa-secondary-button" onClick={() => openModelEditor(provider)} disabled={locked}><Edit3 size={14} /> {provider.model ? "Editar modelo" : "Seleccionar modelo"}</button><button type="button" className="wa-icon-button" onClick={() => void remove(provider)} disabled={locked} title="Eliminar proveedor" aria-label={`Eliminar ${provider.label}`}><Trash2 size={15} /></button></div></div>)}</div>}

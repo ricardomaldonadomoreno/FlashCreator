@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTextOnlyChatModel, openRouterTextChatModelsUrl } from "./openrouterModels.js";
+import { isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, selectDynamicFreeChatModels } from "./openrouterModels.js";
 
 describe("OpenRouter text chat model filtering", () => {
   it("requests models that expose the chat completions endpoint", () => {
@@ -26,5 +26,53 @@ describe("OpenRouter text chat model filtering", () => {
 
   it("rejects models that do not serve Chat Completions", () => {
     expect(isTextOnlyChatModel({ id: "text/model", architecture: { output_modalities: ["text"] }, endpoints: ["/api/v1/audio/speech"] })).toBe(false);
+  });
+
+  const chat = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    pricing: { prompt: "0", completion: "0" },
+    architecture: { output_modalities: ["text"] },
+    endpoints: ["/api/v1/chat/completions"],
+    supported_parameters: ["temperature", "max_tokens"],
+    context_length: 200000,
+    ...overrides,
+  });
+
+  it("detects free chat models dynamically from pricing, including multimodal ones that output text", () => {
+    expect(isFreeChatModel(chat("vendor/free-model"))).toBe(true);
+    expect(isFreeChatModel(chat("vendor/multi", { architecture: { output_modalities: ["text", "image", "audio"] } }))).toBe(true);
+    expect(isFreeChatModel(chat("vendor/paid", { pricing: { prompt: "0.000001", completion: "0" } }))).toBe(false);
+    expect(isFreeChatModel(chat("vendor/image-only", { architecture: { output_modalities: ["image"] } }))).toBe(false);
+  });
+
+  it("detects tool-only models by supported parameters, never by hardcoded IDs", () => {
+    expect(isToolOnlyModel(chat("any/tool-model", { supported_parameters: ["tools", "tool_choice"] }))).toBe(true);
+    expect(isToolOnlyModel(chat("any/chat-model", { supported_parameters: ["tools", "temperature"] }))).toBe(false);
+    expect(isToolOnlyModel(chat("any/no-params", { supported_parameters: [] }))).toBe(false);
+  });
+
+  it("builds the dynamic free chain from the current catalog only, with no fixed IDs", () => {
+    const catalog = [
+      chat("vendor/paid", { pricing: { prompt: "1", completion: "1" } }),
+      chat("vendor/tool-only", { supported_parameters: ["tools", "tool_choice"] }),
+      chat("vendor/free-b"),
+      chat("vendor/free-a", { context_length: 1000000 }),
+      chat("vendor/image-only", { architecture: { output_modalities: ["image"] } }),
+      chat("vendor/multi-free", { architecture: { output_modalities: ["text", "audio"] } }),
+    ];
+    const chain = selectDynamicFreeChatModels(catalog, [], 8);
+    expect(chain).not.toContain("vendor/paid");
+    expect(chain).not.toContain("vendor/tool-only");
+    expect(chain).not.toContain("vendor/image-only");
+    expect(chain).toContain("vendor/free-a");
+    expect(chain).toContain("vendor/free-b");
+    expect(chain).toContain("vendor/multi-free");
+    expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"], 8)).not.toContain("vendor/free-a");
+    expect(selectDynamicFreeChatModels(catalog, [], 2)).toHaveLength(2);
+  });
+
+  it("returns an empty chain when the catalog has no usable free chat models", () => {
+    expect(selectDynamicFreeChatModels([], [], 8)).toEqual([]);
+    expect(selectDynamicFreeChatModels([chat("vendor/paid", { pricing: { prompt: "2", completion: "2" } })], [], 8)).toEqual([]);
   });
 });

@@ -14,3 +14,45 @@ export function isTextOnlyChatModel(model: any): boolean {
   if (!Array.isArray(outputModalities) || outputModalities.length === 0) return true;
   return outputModalities.includes("text");
 }
+
+export function isFreeChatModel(model: any): boolean {
+  if (!isTextOnlyChatModel(model)) return false;
+  return Number(model?.pricing?.prompt) === 0 && Number(model?.pricing?.completion) === 0;
+}
+
+/**
+ * Modelos que solo aceptan herramientas y no conversación normal.
+ * Se detectan por sus parámetros soportados, sin fijar IDs concretos,
+ * porque el catálogo gratuito rota a diario.
+ */
+export function isToolOnlyModel(model: any): boolean {
+  const params = Array.isArray(model?.supported_parameters) ? model.supported_parameters : [];
+  return params.length > 0 && params.every((param: string) => param === "tools" || param === "tool_choice");
+}
+
+function modelScore(model: any): number {
+  let score = 0;
+  const context = Number(model?.context_length ?? model?.top_provider?.context_length ?? 0);
+  if (context >= 128000) score += 3;
+  else if (context >= 32000) score += 2;
+  else if (context > 0) score += 1;
+  const params = Array.isArray(model?.supported_parameters) ? model.supported_parameters : [];
+  if (params.includes("temperature") && params.includes("max_tokens")) score += 2;
+  const modalities = model?.architecture?.output_modalities;
+  if (Array.isArray(modalities) && modalities.length === 1 && modalities[0] === "text") score += 1;
+  return score;
+}
+
+/**
+ * Elige modelos gratuitos aptos para chat desde el catálogo vigente.
+ * No depende de IDs escritos a mano: OpenRouter rota el catálogo
+ * gratuito por día, usuario y región.
+ */
+export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [], limit = 6): string[] {
+  const excluded = new Set(exclude.filter(Boolean));
+  return (Array.isArray(models) ? models : [])
+    .filter(model => isFreeChatModel(model) && !isToolOnlyModel(model) && typeof model.id === "string" && !excluded.has(model.id))
+    .sort((a, b) => modelScore(b) - modelScore(a) || a.id.localeCompare(b.id))
+    .slice(0, limit)
+    .map(model => model.id);
+}
