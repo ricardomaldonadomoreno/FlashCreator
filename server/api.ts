@@ -150,6 +150,8 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   let lastResponse: any = null;
   let lastResult: any = null;
   let lastModel = candidates[0] ?? preferredModel;
+  let rateLimitedModels = 0;
+  let accountBlocked = false;
   for (let index = 0; index < candidates.length; index++) {
     const model = candidates[index];
     for (let attempt = 0; attempt < attempts.length; attempt++) {
@@ -164,6 +166,10 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
       lastResponse = response;
       lastResult = result;
       lastModel = model;
+      if (response.status === 429 && attempt === 0) {
+        rateLimitedModels += 1;
+        if (/insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(detail)) accountBlocked = true;
+      }
       // Un modelo del catálogo puede declarar salida de texto pero OpenRouter
       // lo rechaza por modalidad (audio u otra) al generar: no es apto para
       // este chat, así que se salta al siguiente modelo gratuito de la
@@ -190,9 +196,17 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   const summary = emptyReply
     ? ` (${lastModel}: respondió sin contenido de texto)`
     : lastDetail ? ` (${lastModel}: ${lastDetail})` : "";
+  // OpenRouter limita los modelos gratuitos por CUENTA (50 solicitudes/día
+  // sin compras; 1.000/día con al menos 10 créditos comprados), no por
+  // modelo. Si toda la cadena gratuita devuelve 429, cambiar de modelo no
+  // ayuda: el remedio es esperar al reinicio diario UTC o comprar créditos.
+  const freeQuotaExhausted = !accountBlocked && rateLimitedModels >= Math.max(1, candidates.length);
+  const quotaHint = freeQuotaExhausted
+    ? ` OpenRouter agotó tu cuota diaria de modelos gratuitos (${rateLimitedModels} modelos probados, todos con límite alcanzado): ese límite es por cuenta, no por modelo, así que cambiar de modelo no lo resuelve. Se reinicia a las 00:00 UTC. Para tener 1.000 solicitudes gratuitas al día, compra al menos 10 créditos una sola vez en openrouter.ai (tus créditos no se gastan en modelos gratuitos).`
+    : "";
   lastResult = {
     ...(lastResult && typeof lastResult === "object" ? lastResult : {}),
-    error: { message: `Ningún modelo de la cadena respondió. Último error${summary}. La cadena se actualiza sola desde OpenRouter; prueba conexión de nuevo en unos segundos o revisa tu API key en Ajustes > Agente.` },
+    error: { message: `Ningún modelo de la cadena respondió. Último error${summary}.${quotaHint} La cadena se actualiza sola desde OpenRouter; revisa tu API key en Ajustes > Agente.` },
   };
   return { response: lastResponse ?? new Response(JSON.stringify({ error: { message: "No hay modelos disponibles para la solicitud." } }), { status: 502, headers: { "Content-Type": "application/json" } }), result: lastResult ?? { error: { message: "No hay modelos disponibles para la solicitud." } }, model: lastModel, usedFallback: candidates.length > 1 };
 }
