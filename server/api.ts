@@ -5,7 +5,7 @@ import { parseMetaSignupSession } from "./security/metaEmbeddedSignup.js";
 import { getMetaConnectionStatus } from "./security/metaConnection.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 import { readPublicWebPage } from "./security/publicWebPage.js";
-import { isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
+import { hasAudioOutput, isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
 import { isModelLimitError, shouldTryNextModel } from "./security/openrouterFallback.js";
 import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
 import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./security/agentSkillTemplates.js";
@@ -120,7 +120,7 @@ async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ m
   const catalog = await fetchOpenRouterCatalog(apiKey);
   if (!catalog) return { model: preferred, fallbackModels: [] };
   const dynamic = selectDynamicFreeChatModels(catalog, [], 8);
-  const preferredUsable = catalog.some((model: any) => model.id === preferred && isFreeChatModel(model) && !isToolOnlyModel(model));
+  const preferredUsable = catalog.some((model: any) => model.id === preferred && isFreeChatModel(model) && !isToolOnlyModel(model) && !hasAudioOutput(model));
   if (preferredUsable) return { model: preferred, fallbackModels: dynamic.filter((id: string) => id !== preferred) };
   if (dynamic.length) return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
   return { model: preferred, fallbackModels: [] };
@@ -163,11 +163,12 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
       lastResult = result;
       lastModel = model;
       // Un modelo del catálogo puede declarar salida de texto pero OpenRouter
-      // lo rechaza por audio al generar: no es apto para este chat, así que
-      // se salta al siguiente modelo gratuito de la cadena en vez de cortar.
-      if (response.status === 400 && detail.includes("modalities") && detail.includes("audio")) {
+      // lo rechaza por modalidad (audio u otra) al generar: no es apto para
+      // este chat, así que se salta al siguiente modelo gratuito de la
+      // cadena en vez de cortar con el error del primer modelo.
+      if (response.status === 400 && detail.includes("modalit")) {
         if (index < candidates.length - 1) break;
-        result.error.message = `El modelo activo (${model}) admite salida de audio y no es apto para este chat de texto. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
+        result.error.message = `El modelo activo (${model}) no es apto para este chat de texto por su modalidad de salida. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
         return { response, result, model, usedFallback: index > 0 };
       }
       if (response.ok) {
@@ -487,7 +488,7 @@ export function registerApiRoutes(app: Express) {
       const { response, result, models: catalog } = await fetchOpenRouterTextChatModels(decryptSecret(provider.encrypted_api_key));
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const models = catalog
-        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null, isFree: Number(model.pricing?.prompt) === 0 && Number(model.pricing?.completion) === 0 }))
+        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null, isFree: isFreeChatModel(model) }))
         .sort((left: any, right: any) => Number(right.isFree) - Number(left.isFree) || left.name.localeCompare(right.name, "es"))
         .slice(0, 1000);
       return res.json({ models });

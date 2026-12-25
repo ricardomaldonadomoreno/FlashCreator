@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, selectDynamicFreeChatModels } from "./openrouterModels.js";
+import { hasAudioOutput, isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, selectDynamicFreeChatModels } from "./openrouterModels.js";
 
 describe("OpenRouter text chat model filtering", () => {
   it("requests models that expose the chat completions endpoint", () => {
@@ -45,6 +45,18 @@ describe("OpenRouter text chat model filtering", () => {
     expect(isFreeChatModel(chat("vendor/image-only", { architecture: { output_modalities: ["image"] } }))).toBe(false);
   });
 
+  it("does not treat per-request priced models as free even when prompt/completion are 0", () => {
+    // Modelos de música/otros: prompt y completion en 0 pero cobran por solicitud.
+    expect(isFreeChatModel(chat("vendor/per-request", { pricing: { prompt: "0", completion: "0", request: "0.1" } }))).toBe(false);
+    expect(isFreeChatModel(chat("vendor/per-request-free", { pricing: { prompt: "0", completion: "0", request: "0" } }))).toBe(true);
+  });
+
+  it("detects audio output from architecture metadata, without fixed IDs", () => {
+    expect(hasAudioOutput(chat("vendor/music", { architecture: { output_modalities: ["text", "audio"] } }))).toBe(true);
+    expect(hasAudioOutput(chat("vendor/chat"))).toBe(false);
+    expect(hasAudioOutput({ id: "vendor/unknown" })).toBe(false);
+  });
+
   it("detects tool-only models by supported parameters, never by hardcoded IDs", () => {
     expect(isToolOnlyModel(chat("any/tool-model", { supported_parameters: ["tools", "tool_choice"] }))).toBe(true);
     expect(isToolOnlyModel(chat("any/chat-model", { supported_parameters: ["tools", "temperature"] }))).toBe(false);
@@ -54,6 +66,7 @@ describe("OpenRouter text chat model filtering", () => {
   it("builds the dynamic free chain from the current catalog only, with no fixed IDs", () => {
     const catalog = [
       chat("vendor/paid", { pricing: { prompt: "1", completion: "1" } }),
+      chat("vendor/per-request", { pricing: { prompt: "0", completion: "0", request: "0.1" }, context_length: 1048576 }),
       chat("vendor/tool-only", { supported_parameters: ["tools", "tool_choice"] }),
       chat("vendor/free-b"),
       chat("vendor/free-a", { context_length: 1000000 }),
@@ -62,11 +75,14 @@ describe("OpenRouter text chat model filtering", () => {
     ];
     const chain = selectDynamicFreeChatModels(catalog, [], 8);
     expect(chain).not.toContain("vendor/paid");
+    expect(chain).not.toContain("vendor/per-request");
     expect(chain).not.toContain("vendor/tool-only");
     expect(chain).not.toContain("vendor/image-only");
     expect(chain).toContain("vendor/free-a");
     expect(chain).toContain("vendor/free-b");
     expect(chain).toContain("vendor/multi-free");
+    // Los de solo texto van antes que los que también emiten audio.
+    expect(chain.indexOf("vendor/free-a")).toBeLessThan(chain.indexOf("vendor/multi-free"));
     expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"], 8)).not.toContain("vendor/free-a");
     expect(selectDynamicFreeChatModels(catalog, [], 2)).toHaveLength(2);
   });

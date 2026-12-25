@@ -17,7 +17,22 @@ export function isTextOnlyChatModel(model: any): boolean {
 
 export function isFreeChatModel(model: any): boolean {
   if (!isTextOnlyChatModel(model)) return false;
-  return Number(model?.pricing?.prompt) === 0 && Number(model?.pricing?.completion) === 0;
+  const pricing = model?.pricing ?? {};
+  // Ojo: algunos modelos cobran por solicitud (pricing.request) aunque
+  // prompt/completion digan 0, como los generadores de música. Esos NO
+  // son gratuitos para chat: cualquier precio distinto de cero descarta.
+  return Object.values(pricing).every((value: any) => Number(value) === 0);
+}
+
+/**
+ * Modelos cuya salida incluye audio. Pueden aparecer en la lista general
+ * de modelos de texto (como en otros clientes), pero OpenRouter los
+ * rechaza al generar chat de texto, así que nunca deben encabezar la
+ * cadena automática de gratuitos.
+ */
+export function hasAudioOutput(model: any): boolean {
+  const outputs = model?.architecture?.output_modalities;
+  return Array.isArray(outputs) && outputs.includes("audio");
 }
 
 /**
@@ -32,14 +47,18 @@ export function isToolOnlyModel(model: any): boolean {
 
 function modelScore(model: any): number {
   let score = 0;
+  // Salida solo de texto primero: los multimodales con audio quedan al
+  // final de la cadena automática porque OpenRouter suele rechazarlos
+  // para chat de texto aunque el catálogo los marque con salida de texto.
+  const modalities = model?.architecture?.output_modalities;
+  if (Array.isArray(modalities) && modalities.length === 1 && modalities[0] === "text") score += 10;
+  if (hasAudioOutput(model)) score -= 10;
   const context = Number(model?.context_length ?? model?.top_provider?.context_length ?? 0);
   if (context >= 128000) score += 3;
   else if (context >= 32000) score += 2;
   else if (context > 0) score += 1;
   const params = Array.isArray(model?.supported_parameters) ? model.supported_parameters : [];
   if (params.includes("temperature") && params.includes("max_tokens")) score += 2;
-  const modalities = model?.architecture?.output_modalities;
-  if (Array.isArray(modalities) && modalities.length === 1 && modalities[0] === "text") score += 1;
   return score;
 }
 
