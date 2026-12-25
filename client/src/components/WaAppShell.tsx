@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { LogOut, MessageCircle, Settings2, Sparkles } from "lucide-react";
+import { Globe, LogOut, MessageCircle, Settings2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { supabase } from "@/lib/supabase";
+import { apiRequest, supabase } from "@/lib/supabase";
 
 type Props = { children: ReactNode };
 
@@ -11,6 +11,7 @@ export default function WaAppShell({ children }: Props) {
   const inSettings = location.startsWith("/ajustes");
   const liveMode = Boolean(supabase);
   const [accountLabel, setAccountLabel] = useState("Cuenta privada");
+  const [publicChatPath, setPublicChatPath] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -21,6 +22,9 @@ export default function WaAppShell({ children }: Props) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       if (active) setAccountLabel(session?.user.email ?? "Cuenta privada");
     });
+    void apiRequest<{ publicSlug: string | null; publicChatEnabled: boolean }>("/api/agent-config/public")
+      .then(config => { if (active && config.publicChatEnabled && config.publicSlug) setPublicChatPath(`/chat/${config.publicSlug}`); })
+      .catch(() => { /* Sin enlace público todavía: el acceso lleva a crearlo en Ajustes. */ });
     return () => {
       active = false;
       subscription.unsubscribe();
@@ -42,6 +46,7 @@ export default function WaAppShell({ children }: Props) {
         </Link>
         <nav className="wa-rail-nav">
           <Link href="/bandeja" className={`wa-rail-link ${!inSettings ? "is-active" : ""}`} aria-label="Bandeja" title="Bandeja"><MessageCircle size={19} strokeWidth={2} /><span className="wa-rail-label">Bandeja</span></Link>
+          <Link href={publicChatPath ?? "/ajustes/agente"} className="wa-rail-link" aria-label="Chat Web" title={publicChatPath ? "Chat Web (tu enlace público)" : "Chat Web: configúralo en Ajustes"}><Globe size={19} strokeWidth={2} /><span className="wa-rail-label">Chat Web</span></Link>
           <Link href="/ajustes/whatsapp" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
         </nav>
         <div className="wa-rail-bottom">
