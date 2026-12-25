@@ -120,13 +120,13 @@ async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ m
   const catalog = await fetchOpenRouterCatalog(apiKey);
   if (!catalog) return { model: preferred, fallbackModels: [] };
   const dynamic = selectDynamicFreeChatModels(catalog, [], 24);
-  // El router gratuito guardado como modelo principal NO encabeza la llamada:
-  // en cuentas sin créditos OpenRouter presupuesta su ventana completa y lo
-  // rechaza (402 por max_tokens), mientras los gratuitos concretos sí
-  // responden. El router queda solo como último recurso de la cadena.
-  const preferredIsRouter = preferred.startsWith("openrouter/");
-  const preferredUsable = !preferredIsRouter && catalog.some((model: any) => model.id === preferred && isFreeChatModel(model) && !isToolOnlyModel(model) && !hasAudioOutput(model));
-  if (preferredUsable) return { model: preferred, fallbackModels: dynamic.filter((id: string) => id !== preferred) };
+  // Sin orden impuesto por la app: la cadena es la lista de gratuitos tal
+  // como la manda OpenRouter. Si el modelo guardado está en esa lista, la
+  // llamada arranca ahí y sigue con los siguientes de la lista; si ya no
+  // está (rotó o dejó de ser gratuito), arranca desde el primero de la
+  // lista vigente. Si un modelo falla, se salta al siguiente.
+  const preferredIndex = dynamic.indexOf(preferred);
+  if (preferredIndex >= 0) return { model: preferred, fallbackModels: dynamic.slice(preferredIndex + 1) };
   if (dynamic.length) return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
   return { model: preferred, fallbackModels: [] };
 }

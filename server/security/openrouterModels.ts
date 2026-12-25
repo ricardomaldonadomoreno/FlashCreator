@@ -45,39 +45,17 @@ export function isToolOnlyModel(model: any): boolean {
   return params.length > 0 && params.every((param: string) => param === "tools" || param === "tool_choice");
 }
 
-function modelScore(model: any): number {
-  let score = 0;
-  // El router gratuito de OpenRouter (prefijo openrouter/) va AL FINAL:
-  // en cuentas sin créditos, el router presupuesta la ventana completa del
-  // modelo elegido (p. ej. 256000 tokens) y OpenRouter lo rechaza con
-  // 402 «requires more credits, or fewer max_tokens», mientras que un
-  // modelo gratuito concreto sí responde. Los concretos van primero.
-  if (typeof model?.id === "string" && model.id.startsWith("openrouter/")) score -= 100;
-  // Salida solo de texto primero: los multimodales con audio quedan al
-  // final de la cadena automática porque OpenRouter suele rechazarlos
-  // para chat de texto aunque el catálogo los marque con salida de texto.
-  const modalities = model?.architecture?.output_modalities;
-  if (Array.isArray(modalities) && modalities.length === 1 && modalities[0] === "text") score += 10;
-  if (hasAudioOutput(model)) score -= 10;
-  const context = Number(model?.context_length ?? model?.top_provider?.context_length ?? 0);
-  if (context >= 128000) score += 3;
-  else if (context >= 32000) score += 2;
-  else if (context > 0) score += 1;
-  const params = Array.isArray(model?.supported_parameters) ? model.supported_parameters : [];
-  if (params.includes("temperature") && params.includes("max_tokens")) score += 2;
-  return score;
-}
-
 /**
- * Elige modelos gratuitos aptos para chat desde el catálogo vigente.
- * No depende de IDs escritos a mano: OpenRouter rota el catálogo
- * gratuito por día, usuario y región.
+ * Modelos gratuitos aptos para chat, EN EL ORDEN EXACTO en que los manda
+ * OpenRouter. Sin puntajes, sin primero/último para ningún modelo: la app
+ * solo filtra gratuitos de chat y, si uno falla, salta al siguiente de la
+ * lista tal como llegó. OpenRouter rota el catálogo por día, usuario y
+ * región, así que el orden lo pone el proveedor, no esta app.
  */
 export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [], limit = 24): string[] {
   const excluded = new Set(exclude.filter(Boolean));
   return (Array.isArray(models) ? models : [])
     .filter(model => isFreeChatModel(model) && !isToolOnlyModel(model) && typeof model.id === "string" && !excluded.has(model.id))
-    .sort((a, b) => modelScore(b) - modelScore(a) || a.id.localeCompare(b.id))
     .slice(0, limit)
     .map(model => model.id);
 }

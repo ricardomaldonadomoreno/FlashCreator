@@ -81,16 +81,20 @@ describe("OpenRouter text chat model filtering", () => {
     expect(chain).toContain("vendor/free-a");
     expect(chain).toContain("vendor/free-b");
     expect(chain).toContain("vendor/multi-free");
-    // Los de solo texto van antes que los que también emiten audio.
+    // Sin orden impuesto por la app: la cadena conserva el orden exacto en
+    // que OpenRouter manda el catálogo (free-b llegó antes que free-a en
+    // esta prueba, aunque free-a tenga más contexto). Ningún modelo va
+    // primero o último por decisión nuestra.
+    expect(chain.indexOf("vendor/free-b")).toBeLessThan(chain.indexOf("vendor/free-a"));
     expect(chain.indexOf("vendor/free-a")).toBeLessThan(chain.indexOf("vendor/multi-free"));
 
-    // El router gratuito de OpenRouter (prefijo openrouter/) va AL FINAL:
-    // en cuentas sin créditos presupuesta la ventana completa y OpenRouter
-    // lo rechaza (402 por max_tokens), mientras un gratuito concreto sí
-    // responde. Solo queda como último recurso si todos los demás fallan.
-    const withRouter = selectDynamicFreeChatModels([...catalog, chat("openrouter/free")], [], 24);
-    expect(withRouter[withRouter.length - 1]).toBe("openrouter/free");
-    expect(withRouter.indexOf("vendor/free-a")).toBeLessThan(withRouter.indexOf("openrouter/free"));
+    // El router gratuito tampoco recibe trato especial: queda donde el
+    // catálogo lo pone, ni primero ni último por decisión de la app.
+    const withRouter = selectDynamicFreeChatModels([chat("openrouter/free"), ...catalog], [], 24);
+    expect(withRouter[0]).toBe("openrouter/free");
+    expect(withRouter.indexOf("openrouter/free")).toBeLessThan(withRouter.indexOf("vendor/free-b"));
+    const routerAtEnd = selectDynamicFreeChatModels([...catalog, chat("openrouter/free")], [], 24);
+    expect(routerAtEnd[routerAtEnd.length - 1]).toBe("openrouter/free");
     expect(withRouter).toContain("vendor/free-a");
     expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"], 8)).not.toContain("vendor/free-a");
     expect(selectDynamicFreeChatModels(catalog, [], 2)).toHaveLength(2);
