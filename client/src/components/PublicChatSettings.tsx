@@ -3,10 +3,10 @@ import { Check, Copy, ExternalLink, Globe, Power } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 
-type Props = { locked: boolean };
+type Props = { locked: boolean; onSaved?: () => void };
 type PublicConfig = { publicSlug: string | null; publicChatEnabled: boolean; publicDisplayName: string };
 
-export default function PublicChatSettings({ locked }: Props) {
+export default function PublicChatSettings({ locked, onSaved }: Props) {
   const [slug, setSlug] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [enabled, setEnabled] = useState(false);
@@ -43,6 +43,7 @@ export default function PublicChatSettings({ locked }: Props) {
       setSlug(result.publicSlug ?? cleanSlug);
       setDisplayName(result.publicDisplayName ?? "");
       setEnabled(result.publicChatEnabled);
+      onSaved?.();
       toast.success(enabled ? "Chat web activado" : "Chat web guardado apagado", { description: publicPath });
     } catch (error) {
       toast.error("No se pudo guardar el chat web", { description: error instanceof Error ? error.message : "Verifica el servidor." });
@@ -67,7 +68,7 @@ export default function PublicChatSettings({ locked }: Props) {
       <div className="wa-card-heading">
         <div className="wa-provider-icon wa-openrouter-provider"><Globe size={20} /></div>
         <div>
-          <h2>Parte 2 · Chat en tu página web</h2>
+          <h2>Configura tu chat web</h2>
           <p>Un enlace público para que los visitantes hablen con tu agente sin WhatsApp ni Meta.</p>
         </div>
         <span className={`wa-connection-badge ${enabled ? "" : "is-off"}`}><i /> {enabled ? "Activo" : "Apagado"}</span>
