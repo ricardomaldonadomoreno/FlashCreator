@@ -494,7 +494,7 @@ export function registerApiRoutes(app: Express) {
   app.post("/api/providers/test", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,label").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
+    const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,label,fallback_models").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
     if (!provider) return jsonError(res, 409, "No hay un proveedor activo. Agrega uno y selecciónalo como agente principal.");
     if (!provider.encrypted_api_key) return jsonError(res, 409, "El proveedor activo no tiene una API key guardada.");
     if (!provider.model) return jsonError(res, 409, "El proveedor activo no tiene un modelo definido. Edita su modelo y guárdalo.");
@@ -508,7 +508,7 @@ export function registerApiRoutes(app: Express) {
           { role: "system", content: "Responde únicamente con la palabra: OK" },
           { role: "user", content: "Confirma que la conexión funciona respondiendo únicamente: OK" },
         ],
-      }, provider.model, provider.base_url, []);
+      }, provider.model, provider.base_url, provider.provider === "openrouter" ? (provider.fallback_models ?? []) : []);
       const latencyMs = Date.now() - startedAt;
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const reply = result.choices?.[0]?.message?.content;
