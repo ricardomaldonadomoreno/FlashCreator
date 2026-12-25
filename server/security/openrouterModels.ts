@@ -47,6 +47,12 @@ export function isToolOnlyModel(model: any): boolean {
 
 function modelScore(model: any): number {
   let score = 0;
+  // El router gratuito de OpenRouter (openrouter/free) va siempre primero:
+  // es el propio enrutador de OpenRouter, que rota entre modelos gratuitos
+  // del lado del proveedor, y es el único candidato presente a diario sin
+  // depender de que un modelo concreto no se agote. Se detecta por su
+  // prefijo de router, no por una lista de modelos concretos.
+  if (typeof model?.id === "string" && model.id.startsWith("openrouter/")) score += 100;
   // Salida solo de texto primero: los multimodales con audio quedan al
   // final de la cadena automática porque OpenRouter suele rechazarlos
   // para chat de texto aunque el catálogo los marque con salida de texto.
@@ -67,7 +73,7 @@ function modelScore(model: any): number {
  * No depende de IDs escritos a mano: OpenRouter rota el catálogo
  * gratuito por día, usuario y región.
  */
-export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [], limit = 6): string[] {
+export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [], limit = 24): string[] {
   const excluded = new Set(exclude.filter(Boolean));
   return (Array.isArray(models) ? models : [])
     .filter(model => isFreeChatModel(model) && !isToolOnlyModel(model) && typeof model.id === "string" && !excluded.has(model.id))

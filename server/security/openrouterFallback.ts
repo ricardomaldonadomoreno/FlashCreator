@@ -34,7 +34,10 @@ export function shouldTryNextModel(status: number, result: any): boolean {
     const metadata = error?.metadata ?? {};
     const detail = [error?.message, metadata?.raw, metadata?.provider_message, metadata?.error].filter(value => typeof value === "string").join(" ").toLowerCase();
     if (!detail) return true;
-    if (/insufficient credits|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|payment required|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(detail)) return false;
+    // Cuenta o clave: ahí sí cortar, porque todos los modelos fallarían igual.
+    if (/insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(detail)) return false;
+    // 429 genérico del proveedor ("Provider returned error", rate limit del
+    // modelo, etc.): avanzar al siguiente modelo gratuito de la cadena.
     return true;
   }
   if (status === 400) {

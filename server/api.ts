@@ -119,7 +119,7 @@ async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ m
   }
   const catalog = await fetchOpenRouterCatalog(apiKey);
   if (!catalog) return { model: preferred, fallbackModels: [] };
-  const dynamic = selectDynamicFreeChatModels(catalog, [], 8);
+  const dynamic = selectDynamicFreeChatModels(catalog, [], 24);
   const preferredUsable = catalog.some((model: any) => model.id === preferred && isFreeChatModel(model) && !isToolOnlyModel(model) && !hasAudioOutput(model));
   if (preferredUsable) return { model: preferred, fallbackModels: dynamic.filter((id: string) => id !== preferred) };
   if (dynamic.length) return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
@@ -143,7 +143,9 @@ async function readStreamingResponse(response: Response): Promise<any> {
 
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = []) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
-  const candidates = [preferredModel, ...fallbackModels.filter((model, index) => model && model !== preferredModel && fallbackModels.indexOf(model) === index)].slice(0, 8);
+  // Sin corte artificial: la cadena dinámica ya viene acotada (24) y cada
+  // candidato solo se prueba si el anterior falló por cuota/disponibilidad.
+  const candidates = [preferredModel, ...fallbackModels.filter((model, index) => model && model !== preferredModel && fallbackModels.indexOf(model) === index)];
   const attempts: Array<{ stream: boolean }> = [{ stream: true }, { stream: false }];
   let lastResponse: any = null;
   let lastResult: any = null;
