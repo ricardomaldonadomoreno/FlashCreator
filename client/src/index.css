@@ -588,6 +588,16 @@ a.wa-setup-step:hover strong { color: #1b603c; }
 .wa-public-chat-page { min-height: 100dvh; }
 .wa-connection-badge.is-off { color: #849189; background: #f2f4f2; border-color: #e3e8e4; }
 .wa-connection-badge.is-off i { background: #a8b3ab; box-shadow: none; }
+.wa-embed-steps { display: flex; flex-direction: column; gap: 7px; margin: 0 0 14px; padding-left: 18px; color: #607569; font-size: 9px; line-height: 1.6; }
+.wa-embed-steps li::marker { color: #2a9b67; font-weight: 700; }
+.wa-embed-steps strong { color: #344b3b; }
+.wa-embed-steps code { padding: 1px 5px; color: #17653f; background: #eef8f1; border-radius: 4px; font-size: 8px; }
+.wa-embed-code { margin: 0 0 12px; overflow: hidden; border: 1px solid #dfe8e1; border-radius: 10px; }
+.wa-embed-code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; background: #f4f8f5; border-bottom: 1px solid #e8f0ea; }
+.wa-embed-code-head strong { color: #25392d; font-size: 10px; }
+.wa-embed-code-head .wa-secondary-button { flex: 0 0 auto; min-height: 30px; padding: 0 11px; font-size: 9px; }
+.wa-embed-code pre { max-height: 260px; margin: 0; padding: 12px; overflow: auto; color: #d9f2e3; background: #17251c; font: 10px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+.wa-embed-code pre code { font: inherit; }
 @media (max-width: 620px) {
   .wa-agent-test-page { padding: 22px 12px 30px; }
   .wa-agent-test-header { align-items: flex-start; flex-direction: column; gap: 14px; margin-bottom: 15px; }

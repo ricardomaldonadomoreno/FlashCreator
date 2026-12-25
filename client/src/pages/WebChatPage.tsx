@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Globe } from "lucide-react";
 import WaAppShell from "@/components/WaAppShell";
 import PublicChatSettings from "@/components/PublicChatSettings";
+import WebChatEmbed from "@/components/WebChatEmbed";
 import { apiRequest, supabase } from "@/lib/supabase";
 import { useSettings, SettingsContext, emptySettings, type SettingsResponse } from "./settings/settings-context";
 
@@ -9,16 +10,20 @@ type PublicConfig = { publicSlug: string | null; publicChatEnabled: boolean; pub
 
 function WebChatPageInner() {
   const { locked } = useSettings();
-  const [publicPath, setPublicPath] = useState<string | null>(null);
+  const [publicConfig, setPublicConfig] = useState<PublicConfig | null>(null);
 
   const loadPublicPath = () => {
     if (!supabase) return;
     void apiRequest<PublicConfig>("/api/agent-config/public")
-      .then(config => setPublicPath(config.publicChatEnabled && config.publicSlug ? `/chat/${config.publicSlug}` : null))
-      .catch(() => setPublicPath(null));
+      .then(config => setPublicConfig(config))
+      .catch(() => setPublicConfig(null));
   };
 
   useEffect(() => { loadPublicPath(); }, []);
+
+  const publicPath = publicConfig?.publicChatEnabled && publicConfig.publicSlug ? `/chat/${publicConfig.publicSlug}` : null;
+  const publicUrl = publicPath ? `${window.location.origin}${publicPath}` : "";
+  const displayName = publicConfig?.publicDisplayName?.trim() || publicConfig?.publicSlug || "Chat";
 
   return (
     <div className="wa-settings-page">
@@ -40,6 +45,7 @@ function WebChatPageInner() {
             </div>
           </section>
         )}
+        {publicPath && <WebChatEmbed publicUrl={publicUrl} displayName={displayName} />}
       </div>
     </div>
   );
