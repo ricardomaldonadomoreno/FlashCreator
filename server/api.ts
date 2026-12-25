@@ -63,8 +63,8 @@ function adminClient(): Supabase | null {
   return url && key ? createClient<any>(url, key, { auth: { autoRefreshToken: false, persistSession: false } }) : null;
 }
 
-function jsonError(res: Response, status: number, message: string) {
-  return res.status(status).json({ error: message });
+function jsonError(res: Response, status: number, message: string, code?: string) {
+  return res.status(status).json({ error: message, ...(code ? { code } : {}) });
 }
 
 function providerErrorMessage(result: any, status: number): string {
@@ -787,30 +787,30 @@ export function registerApiRoutes(app: Express) {
 
   app.get("/api/public-chat/:slug", asyncRoute(async (req, res) => {
     const db = adminClient();
-    if (!db) return jsonError(res, 503, "El chat web todavía no está disponible.");
+    if (!db) return jsonError(res, 503, "El chat web todavía no está disponible.", "chat_unavailable");
     const slug = String(req.params.slug ?? "").toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return jsonError(res, 404, "Este chat no existe.");
     const { data, error } = await db.from("agent_config").select("public_display_name,public_chat_enabled").eq("public_slug", slug).maybeSingle();
-    if (error || !data || !data.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.");
+    if (error || !data || !data.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.", "chat_disabled");
     return res.json({ displayName: data.public_display_name || "Nuestro agente", enabled: true });
   }));
 
   app.post("/api/public-chat/:slug/messages", asyncRoute(async (req, res) => {
     const db = adminClient();
-    if (!db) return jsonError(res, 503, "El chat web todavía no está disponible.");
+    if (!db) return jsonError(res, 503, "El chat web todavía no está disponible.", "chat_unavailable");
     const slug = String(req.params.slug ?? "").toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return jsonError(res, 404, "Este chat no existe.");
     const message = asText(req.body?.message, 4000);
     if (!message) return jsonError(res, 400, "Escribe un mensaje.");
     const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
     const { data: config, error } = await db.from("agent_config").select("owner_id,public_chat_enabled").eq("public_slug", slug).maybeSingle();
-    if (error || !config || !config.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.");
+    if (error || !config || !config.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.", "chat_disabled");
     try {
       const result = await generateAgentReply(db, config.owner_id, message, history);
       return res.json({ reply: result.reply });
     } catch (error) {
-      if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Este negocio aún no activó su agente.");
-      return jsonError(res, 502, "No se pudo generar la respuesta. Inténtalo de nuevo.");
+      if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Este negocio aún no activó su agente.", "provider_missing");
+      return jsonError(res, 502, "No se pudo generar la respuesta. Inténtalo de nuevo.", "provider_error");
     }
   }));
 
