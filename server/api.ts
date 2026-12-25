@@ -165,15 +165,27 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
       lastResponse = response;
       lastResult = result;
       lastModel = model;
-      if (response.ok) return { response, result, model, usedFallback: index > 0 };
+      if (response.ok) {
+        // Algunos modelos gratuitos responden 200 pero sin texto (p. ej.
+        // solo razonamiento en streaming): no cortar la cadena, seguir
+        // con el siguiente modelo gratuito disponible.
+        const content = result?.choices?.[0]?.message?.content;
+        if (typeof content === "string" && content.trim()) return { response, result, model, usedFallback: index > 0 };
+        if (index < candidates.length - 1 || attempt === 0) continue;
+        return { response, result, model, usedFallback: index > 0 };
+      }
       if (!shouldTryNextModel(response.status, result)) return { response, result, model, usedFallback: index > 0 };
     }
   }
   const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
-  const summary = lastDetail ? ` (${lastModel}: ${lastDetail})` : "";
-  if (lastResult?.error && typeof lastResult.error === "object") {
-    lastResult.error.message = `Ningún modelo de la cadena respondió. Último error${summary}. La cadena se actualiza sola desde OpenRouter; prueba conexión de nuevo en unos segundos o revisa tu API key en Ajustes > Agente.`;
-  }
+  const emptyReply = lastResponse?.ok && !(typeof lastResult?.choices?.[0]?.message?.content === "string" && lastResult.choices[0].message.content.trim());
+  const summary = emptyReply
+    ? ` (${lastModel}: respondió sin contenido de texto)`
+    : lastDetail ? ` (${lastModel}: ${lastDetail})` : "";
+  lastResult = {
+    ...(lastResult && typeof lastResult === "object" ? lastResult : {}),
+    error: { message: `Ningún modelo de la cadena respondió. Último error${summary}. La cadena se actualiza sola desde OpenRouter; prueba conexión de nuevo en unos segundos o revisa tu API key en Ajustes > Agente.` },
+  };
   return { response: lastResponse ?? new Response(JSON.stringify({ error: { message: "No hay modelos disponibles para la solicitud." } }), { status: 502, headers: { "Content-Type": "application/json" } }), result: lastResult ?? { error: { message: "No hay modelos disponibles para la solicitud." } }, model: lastModel, usedFallback: candidates.length > 1 };
 }
 
