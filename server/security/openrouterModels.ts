@@ -47,12 +47,12 @@ export function isToolOnlyModel(model: any): boolean {
 
 function modelScore(model: any): number {
   let score = 0;
-  // El router gratuito de OpenRouter (openrouter/free) va siempre primero:
-  // es el propio enrutador de OpenRouter, que rota entre modelos gratuitos
-  // del lado del proveedor, y es el único candidato presente a diario sin
-  // depender de que un modelo concreto no se agote. Se detecta por su
-  // prefijo de router, no por una lista de modelos concretos.
-  if (typeof model?.id === "string" && model.id.startsWith("openrouter/")) score += 100;
+  // El router gratuito de OpenRouter (prefijo openrouter/) va AL FINAL:
+  // en cuentas sin créditos, el router presupuesta la ventana completa del
+  // modelo elegido (p. ej. 256000 tokens) y OpenRouter lo rechaza con
+  // 402 «requires more credits, or fewer max_tokens», mientras que un
+  // modelo gratuito concreto sí responde. Los concretos van primero.
+  if (typeof model?.id === "string" && model.id.startsWith("openrouter/")) score -= 100;
   // Salida solo de texto primero: los multimodales con audio quedan al
   // final de la cadena automática porque OpenRouter suele rechazarlos
   // para chat de texto aunque el catálogo los marque con salida de texto.

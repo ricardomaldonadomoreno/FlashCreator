@@ -84,10 +84,13 @@ describe("OpenRouter text chat model filtering", () => {
     // Los de solo texto van antes que los que también emiten audio.
     expect(chain.indexOf("vendor/free-a")).toBeLessThan(chain.indexOf("vendor/multi-free"));
 
-    // El router gratuito de OpenRouter (prefijo openrouter/) siempre primero:
-    // rota modelos del lado del proveedor y no depende de un modelo concreto.
+    // El router gratuito de OpenRouter (prefijo openrouter/) va AL FINAL:
+    // en cuentas sin créditos presupuesta la ventana completa y OpenRouter
+    // lo rechaza (402 por max_tokens), mientras un gratuito concreto sí
+    // responde. Solo queda como último recurso si todos los demás fallan.
     const withRouter = selectDynamicFreeChatModels([...catalog, chat("openrouter/free")], [], 24);
-    expect(withRouter[0]).toBe("openrouter/free");
+    expect(withRouter[withRouter.length - 1]).toBe("openrouter/free");
+    expect(withRouter.indexOf("vendor/free-a")).toBeLessThan(withRouter.indexOf("openrouter/free"));
     expect(withRouter).toContain("vendor/free-a");
     expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"], 8)).not.toContain("vendor/free-a");
     expect(selectDynamicFreeChatModels(catalog, [], 2)).toHaveLength(2);

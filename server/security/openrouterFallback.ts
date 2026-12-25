@@ -15,11 +15,16 @@ export function isModelLimitError(status: number, result: any): boolean {
 export function shouldTryNextModel(status: number, result: any): boolean {
   if (isModelLimitError(status, result)) return true;
   if (status === 402) {
-    // 402 sin detalle de cuota gratuita suele ser límite de gasto de la cuenta:
-    // avanzar solo si el mensaje apunta a un modelo gratuito concreto.
+    // 402 por presupuesto de tokens contra los créditos de la cuenta
+    // («requires more credits, or fewer max_tokens… can only afford N»):
+    // típico del router gratuito, que presupuesta la ventana completa.
+    // Un modelo gratuito concreto sí responde, así que se salta a él.
     const error = result?.error ?? {};
     const metadata = error?.metadata ?? {};
     const detail = [error?.message, metadata?.raw, metadata?.provider_message, metadata?.error].filter(value => typeof value === "string").join(" ").toLowerCase();
+    if (/max_tokens|can only afford|fewer max/.test(detail)) return true;
+    // 402 sin detalle de cuota gratuita suele ser límite de gasto de la cuenta:
+    // avanzar solo si el mensaje apunta a un modelo gratuito concreto.
     return /free/.test(detail) && !/insufficient credits|insufficient balance|account|billing/.test(detail);
   }
   if (status >= 500 && status < 600) return true;

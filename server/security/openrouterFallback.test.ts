@@ -51,4 +51,11 @@ describe("OpenRouter automatic model fallback", () => {
     expect(isModelLimitError(402, { error: { message: "Insufficient credits" } })).toBe(false);
     expect(isModelLimitError(402, { error: { message: "Account billing limit exceeded" } })).toBe(false);
   });
+
+  it("advances past the free router credit-budget error to a concrete free model", () => {
+    // Error real del router gratuito en cuentas sin créditos: presupuesta
+    // la ventana completa (256000 tokens) contra el saldo disponible.
+    const routerError = { error: { message: "This request requires more credits, or fewer max_tokens. You requested up to 256000 tokens, but can only afford 5002. To increase, visit https://openrouter.ai/settings/credits and upgrade to a paid account" } };
+    expect(shouldTryNextModel(402, routerError)).toBe(true);
+  });
 });
