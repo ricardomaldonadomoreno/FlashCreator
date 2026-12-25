@@ -1,8 +1,9 @@
-import { FormEvent, useEffect, useState } from "react";
-import { AlertTriangle, Bot, PowerOff, RotateCcw, Send, Sparkles } from "lucide-react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { AlertTriangle, CheckCheck, Lock, PowerOff, RotateCcw, Send } from "lucide-react";
 import { useParams } from "wouter";
+import WhatsChatIcon from "@/components/WhatsChatIcon";
 
-type Message = { role: "user" | "assistant"; content: string };
+type Message = { role: "user" | "assistant"; content: string; time: string };
 type ChatAlert =
   | { kind: "disabled"; title: string; text: string }
   | { kind: "provider-missing"; title: string; text: string }
@@ -54,6 +55,18 @@ function alertFromError(error: unknown): ChatAlert {
   return { kind: "provider-error", title: "El agente no pudo responder", text: "El proveedor de IA falló al generar la respuesta. Tu mensaje se conservó: vuelve a intentarlo en unos segundos." };
 }
 
+function nowTime() {
+  return new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+}
+
+function TypingDots() {
+  return (
+    <span className="wa-typing" aria-label="El agente está escribiendo">
+      <i /><i /><i />
+    </span>
+  );
+}
+
 export default function PublicChat() {
   const params = useParams<{ slug?: string }>();
   const slug = (params.slug ?? "").toLowerCase();
@@ -64,9 +77,17 @@ export default function PublicChat() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [retryText, setRetryText] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   const disabled = chatAlert?.kind === "disabled";
   const showComposer = !disabled;
+  const statusLine = loadingInfo
+    ? "Conectando…"
+    : disabled
+      ? "Chat no disponible"
+      : sending
+        ? "escribiendo…"
+        : "en línea · responde al instante";
 
   useEffect(() => {
     let cancelled = false;
@@ -77,10 +98,15 @@ export default function PublicChat() {
     return () => { cancelled = true; };
   }, [slug]);
 
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, sending, chatAlert]);
+
   const attemptSend = async (message: string) => {
-    const userMessage: Message = { role: "user", content: message };
-    const history = messages;
-    const next = [...history, userMessage];
+    const history = messages.map(({ role, content }) => ({ role, content }));
+    const userMessage: Message = { role: "user", content: message, time: nowTime() };
+    const next = [...messages, userMessage];
     setMessages(next);
     setInput("");
     setRetryText("");
@@ -88,7 +114,7 @@ export default function PublicChat() {
     setSending(true);
     try {
       const result = await publicRequest<{ reply: string }>(`/api/public-chat/${encodeURIComponent(slug)}/messages`, { method: "POST", body: JSON.stringify({ message, messages: history }) });
-      setMessages([...next, { role: "assistant", content: result.reply }]);
+      setMessages([...next, { role: "assistant", content: result.reply, time: nowTime() }]);
     } catch (error) {
       const alert = alertFromError(error);
       setChatAlert(alert);
@@ -113,45 +139,73 @@ export default function PublicChat() {
 
   const reset = () => { setMessages([]); setInput(""); setRetryText(""); setChatAlert(null); };
 
-  const noticeText = loadingInfo
-    ? "Conectando con el chat del negocio…"
-    : chatAlert
-      ? `${chatAlert.title}. ${chatAlert.text}`
-      : "Las respuestas las genera el agente de este negocio con su conocimiento cargado.";
-
   return (
-    <main className="wa-agent-test-page wa-public-chat-page">
-      <header className="wa-agent-test-header">
-        <div>
-          <div className="wa-settings-kicker">CHAT DEL NEGOCIO</div>
-          <h1>{loadingInfo ? "Conectando…" : disabled ? "Chat no disponible" : `Hola, soy ${displayName}`}</h1>
-          <p>{disabled ? "Este enlace no está activo o no existe. Revisa el enlace o vuelve más tarde." : "Pregúntame por productos, precios o servicios. Respondo con la información de este negocio."}</p>
-        </div>
-        {!disabled && <button type="button" className="wa-secondary-button" onClick={reset} disabled={sending}><RotateCcw size={15} /> Nuevo chat</button>}
-      </header>
-      <section className="wa-agent-test-card" aria-label="Chat con el agente del negocio">
-        <div className={`wa-agent-test-notice ${chatAlert ? "is-alert" : ""}`} role={chatAlert ? "alert" : undefined}>
-          {chatAlert ? <AlertTriangle size={16} /> : <Sparkles size={16} />}
-          <span>{noticeText}</span>
-        </div>
-        <div className="wa-agent-test-messages">
+    <main className="wa-webchat-page">
+      <section className="wa-webchat-shell" aria-label="Chat con el agente del negocio">
+        <header className="wa-webchat-header">
+          <div className="wa-webchat-avatar" aria-hidden="true">
+            {disabled ? <PowerOff size={22} /> : <WhatsChatIcon size={40} />}
+          </div>
+          <div className="wa-webchat-heading">
+            <strong>{loadingInfo ? "Conectando…" : disabled ? "Chat no disponible" : displayName}</strong>
+            <span className={sending ? "is-typing" : ""}>{statusLine}</span>
+          </div>
+          {!disabled && (
+            <button type="button" className="wa-webchat-icon-btn" onClick={reset} disabled={sending} aria-label="Nuevo chat" title="Nuevo chat">
+              <RotateCcw size={17} />
+            </button>
+          )}
+        </header>
+
+        {chatAlert && !disabled && (
+          <div className="wa-webchat-banner" role="alert">
+            <AlertTriangle size={15} />
+            <span><strong>{chatAlert.title}.</strong> {chatAlert.text}</span>
+          </div>
+        )}
+
+        <div className="wa-webchat-body" ref={scrollRef}>
+          <div className="wa-webchat-encryption">
+            <Lock size={12} />
+            <span>Los mensajes de este chat web los responde el agente de IA del negocio. No es la app de WhatsApp.</span>
+          </div>
+
           {disabled ? (
-            <div className="wa-agent-test-empty is-alert">
-              <span><PowerOff size={24} /></span>
+            <div className="wa-webchat-empty is-alert">
+              <span><PowerOff size={26} /></span>
               <strong>Este chat está apagado</strong>
               <p>El negocio desactivó temporalmente este chat web. Vuelve más tarde o contáctalo por otro medio.</p>
             </div>
           ) : messages.length === 0 ? (
-            <div className="wa-agent-test-empty"><span><Bot size={24} /></span><strong>Comienza la conversación</strong><p>Escribe tu primera pregunta.</p></div>
+            <div className="wa-webchat-empty">
+              <WhatsChatIcon size={54} />
+              <strong>Comienza la conversación</strong>
+              <p>Escribe tu primera pregunta sobre productos, precios o servicios.</p>
+            </div>
           ) : messages.map((message, index) => (
-            <div className={`wa-agent-test-message ${message.role}`} key={`${message.role}-${index}-${message.content.slice(0, 24)}`}>
-              <span className="wa-agent-test-role">{message.role === "user" ? "Tú" : displayName}</span>
-              <p>{message.content}</p>
+            <div className={`wa-webchat-row ${message.role}`} key={`${message.role}-${index}-${message.time}`}>
+              <div className="wa-webchat-bubble">
+                {message.role === "assistant" && <span className="wa-webchat-sender">{displayName}</span>}
+                <p>{message.content}</p>
+                <span className="wa-webchat-meta">
+                  <time>{message.time}</time>
+                  {message.role === "user" && <CheckCheck size={15} className="wa-webchat-ticks" aria-label="Mensaje enviado" />}
+                </span>
+              </div>
             </div>
           ))}
-          {sending && <div className="wa-agent-test-message assistant"><span className="wa-agent-test-role">{displayName}</span><p>Escribiendo…</p></div>}
+
+          {sending && (
+            <div className="wa-webchat-row assistant">
+              <div className="wa-webchat-bubble">
+                <span className="wa-webchat-sender">{displayName}</span>
+                <TypingDots />
+              </div>
+            </div>
+          )}
+
           {chatAlert && !disabled && (
-            <div className="wa-chat-inline-alert" role="alert">
+            <div className="wa-webchat-inline-alert" role="alert">
               <AlertTriangle size={16} />
               <div>
                 <strong>{chatAlert.title}</strong>
@@ -161,13 +215,25 @@ export default function PublicChat() {
             </div>
           )}
         </div>
+
         {showComposer && (
-          <form className="wa-agent-test-composer" onSubmit={event => void send(event)}>
-            <input value={input} onChange={event => setInput(event.target.value)} placeholder="Escribe tu mensaje…" aria-label="Mensaje para el agente" />
-            <button type="submit" className="wa-primary-button" disabled={!input.trim() || sending}><Send size={16} /> Enviar</button>
+          <form className="wa-webchat-composer" onSubmit={event => void send(event)}>
+            <div className="wa-webchat-input-wrap">
+              <input
+                value={input}
+                onChange={event => setInput(event.target.value)}
+                placeholder="Escribe un mensaje…"
+                aria-label="Mensaje para el agente"
+                maxLength={4000}
+              />
+            </div>
+            <button type="submit" className="wa-webchat-send" disabled={!input.trim() || sending} aria-label="Enviar mensaje">
+              <Send size={19} />
+            </button>
           </form>
         )}
       </section>
+      <p className="wa-webchat-footnote">Chat web del negocio · No es WhatsApp</p>
     </main>
   );
 }

@@ -25,8 +25,8 @@ function widgetCode(publicUrl: string, displayName: string) {
   const name = escapeHtml(displayName);
   const jsName = escapeJs(displayName);
   return `<!-- Chat web de FlashCreator -->
-<button id="fc-chat-btn" aria-label="Abrir chat" style="position:fixed;right:20px;bottom:20px;z-index:9999;border:0;border-radius:999px;padding:14px 20px;background:#1f7a4d;color:#fff;font:600 15px system-ui;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25)">💬 ${name}</button>
-<iframe id="fc-chat-frame" src="${publicUrl}" title="${name}" style="display:none;position:fixed;right:20px;bottom:84px;z-index:9999;width:min(400px,calc(100vw - 32px));height:min(600px,calc(100dvh - 120px));border:0;border-radius:16px;box-shadow:0 16px 48px rgba(0,0,0,.28);background:#fff" loading="lazy"></iframe>
+<button id="fc-chat-btn" aria-label="Abrir chat con ${name}" title="${name}" style="position:fixed;right:20px;bottom:20px;z-index:9999;display:grid;place-items:center;width:58px;height:58px;border:0;border-radius:50%;background:#25d366;color:#fff;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.28)"><svg width="30" height="30" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path fill="#fff" d="M24 4C13 4 4 13 4 24c0 3.5.9 6.9 2.7 9.9L4 44l10.4-2.7C17.2 42.8 20.5 44 24 44c11 0 20-9 20-20S35 4 24 4Z"/><path fill="#25d366" d="M24 11.5c-6.9 0-12.5 5.6-12.5 12.5 0 2.2.6 4.3 1.7 6.1l.3.6-1.2 4.4 4.6-1.2.5.3c2 1.1 4.2 1.7 6.6 1.7 6.9 0 12.5-5.6 12.5-12.5S30.9 11.5 24 11.5Zm6.2 16.6c-.3.7-1.5 1.4-2.1 1.5-.5.1-1.2.2-4-1-3.4-1.4-5.6-4.9-5.8-5.1-.2-.2-1.4-1.8-1.4-3.4 0-1.6.9-2.4 1.2-2.7.3-.3.7-.4.9-.4h.6c.2 0 .5-.1.8.6.3.7 1 2.4 1 2.6.1.2.2.4 0 .7-.2.5-.5.7-.7 1-.3.3-.5.5-.2.9.2.4 1 1.7 2.2 2.7 1.5 1.4 2.8 1.8 3.2 2 .4.2.6.1.9-.2.2-.3 1-1.1 1.2-1.5.2-.4.5-.3.8-.2l2.5 1.2c.3.1.4.2.5.3 0 .1 0 .6-.3 1.2Z"/></svg></button>
+<iframe id="fc-chat-frame" src="${publicUrl}" title="${name}" style="display:none;position:fixed;right:20px;bottom:90px;z-index:9999;width:min(400px,calc(100vw - 32px));height:min(600px,calc(100dvh - 120px));border:0;border-radius:18px;box-shadow:0 16px 48px rgba(0,0,0,.28);background:#efeae2" loading="lazy"></iframe>
 <script>
   (function () {
     var btn = document.getElementById('fc-chat-btn');
@@ -34,7 +34,8 @@ function widgetCode(publicUrl: string, displayName: string) {
     btn.addEventListener('click', function () {
       var open = frame.style.display !== 'none';
       frame.style.display = open ? 'none' : 'block';
-      btn.textContent = open ? '💬 ${jsName}' : '✕ Cerrar chat';
+      btn.setAttribute('aria-label', open ? 'Abrir chat con ${jsName}' : 'Cerrar chat');
+      btn.style.background = open ? '#25d366' : '#008069';
     });
   })();
 </script>`;
