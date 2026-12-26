@@ -90,7 +90,16 @@ export default function AgentProviders({ locked }: Props) {
     setEditFallbackFreeOnly(provider.fallbackFreeOnly ?? true);
     setModelSearch("");
     setModels([]);
-    if (!(provider.provider === "openrouter" && (provider.fallbackFreeOnly ?? true) !== false)) void loadModels(provider);
+    // La lista se carga siempre al abrir: si la persona destilda la cadena
+    // automática, el selector debe aparecer completo sin pasos extra.
+    void loadModels(provider);
+  };
+
+  const toggleFreeOnly = (provider: Provider, checked: boolean) => {
+    setEditFallbackFreeOnly(checked);
+    // Al destildar se necesita la lista de modelos de pago disponibles:
+    // se pide en el momento si todavía no está cargada.
+    if (!checked && provider.provider === "openrouter" && models.length === 0 && !loadingModels) void loadModels(provider);
   };
 
   const filteredModels = useMemo(() => {
@@ -152,11 +161,11 @@ export default function AgentProviders({ locked }: Props) {
         {provider.provider === "openrouter" && <div className="wa-fallback-settings">
           <strong>Cadena automática de modelos gratuitos</strong>
           <p>OpenRouter rota sus modelos gratuitos por día, usuario y región. No eliges ningún modelo ni respaldos: en cada mensaje la app consulta el catálogo vigente, filtra solo los gratuitos aptos para chat en el orden exacto en que OpenRouter los manda y, si uno falla, salta sola al siguiente de esa lista. No se cambiará ante errores de clave.</p>
-          <label className="wa-fallback-free-toggle"><input type="checkbox" checked={editFallbackFreeOnly} onChange={event => setEditFallbackFreeOnly(event.target.checked)} />Usar solo modelos gratuitos <small>(recomendado)</small></label>
+          <label className="wa-fallback-free-toggle"><input type="checkbox" checked={editFallbackFreeOnly} onChange={event => toggleFreeOnly(provider, event.target.checked)} />Usar solo modelos gratuitos <small>(recomendado)</small></label>
           {!editFallbackFreeOnly && <p className="wa-field-hint">Con esta opción apagada sí eliges un modelo a mano y los modelos de pago pueden generar cargos según tu cuenta de OpenRouter.</p>}
           {editFallbackFreeOnly && <p className="wa-field-hint">Con esta opción activa nunca se probará un modelo de pago ni un modelo fijo elegido a mano: si el catálogo no responde, no se inventa ningún modelo.</p>}
         </div>}
-        {!(provider.provider === "openrouter" && editFallbackFreeOnly) && models.length > 0 && <small>{filteredModels.length} modelos mostrados de {models.length}. Si no aparece uno, usa su ID exacto en el campo inferior.</small>}
+        {!(provider.provider === "openrouter" && editFallbackFreeOnly) && (loadingModels ? <small>Cargando modelos de OpenRouter…</small> : models.length > 0 ? <small>{filteredModels.length} modelos mostrados de {models.length}. Si no aparece uno, usa su ID exacto en el campo inferior.</small> : <small>Todavía no hay lista cargada. Pulsa «Actualizar lista».</small>)}
       </div>}</div><div className="wa-card-actions"><span className={provider.isActive ? "wa-status-connected" : "wa-status-pending"}>{provider.isActive ? "Activo" : "Inactivo"}</span>{!provider.isActive && <button type="button" className="wa-secondary-button" onClick={() => void activate(provider)} disabled={locked}><Power size={14} /> Activar</button>}<button type="button" className="wa-secondary-button" onClick={() => openModelEditor(provider)} disabled={locked}><Edit3 size={14} /> {isAutomatic(provider) ? "Cadena automática" : provider.model ? "Editar modelo" : "Seleccionar modelo"}</button><button type="button" className="wa-icon-button" onClick={() => void remove(provider)} disabled={locked} title="Eliminar proveedor" aria-label={`Eliminar ${provider.label}`}><Trash2 size={15} /></button></div></div>)}</div>}
       <div className="wa-card-actions"><button type="button" className="wa-primary-button" onClick={() => setShowForm(current => !current)} disabled={locked}><Plus size={15} /> {showForm ? "Cancelar" : "Agregar proveedor"}</button><Link href="/probaragente" className="wa-secondary-button"><Sparkles size={14} /> Probar agente</Link></div>
       {showForm && <form onSubmit={addProvider} className="wa-provider-add-form"><div className="wa-form-grid wa-openrouter-fields"><label className="wa-form-field"><span className="wa-field-label">Proveedor</span><select value={form.provider} onChange={event => setForm(current => ({ ...current, provider: event.target.value }))}>{providerOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>{form.provider === "openai-compatible" && <label className="wa-form-field"><span className="wa-field-label">URL HTTPS de Chat Completions</span><input type="url" required value={form.baseUrl} onChange={event => setForm(current => ({ ...current, baseUrl: event.target.value }))} placeholder="https://api.example.com/v1/chat/completions" /></label>}<label className="wa-form-field"><span className="wa-field-label">Nombre de la conexión</span><input required value={form.label} onChange={event => setForm(current => ({ ...current, label: event.target.value }))} placeholder="Ej. OpenRouter ventas" /></label><label className="wa-form-field"><span className="wa-field-label">API key</span><input required type="password" autoComplete="new-password" value={form.apiKey} onChange={event => setForm(current => ({ ...current, apiKey: event.target.value }))} placeholder="Pega la clave del proveedor" /></label>{form.provider !== "openrouter" && <label className="wa-form-field"><span className="wa-field-label">ID del modelo <small>(opcional)</small></span><input value={form.model} onChange={event => setForm(current => ({ ...current, model: event.target.value }))} placeholder="provider/model" /></label>}{form.provider === "openrouter" && <p className="wa-field-hint">OpenRouter se guarda en cadena automática de modelos gratuitos: sin modelo fijo que elegir.</p>}</div><button type="submit" className="wa-primary-button" disabled={saving}>{saving ? "Guardando…" : "Guardar proveedor"}</button></form>}
