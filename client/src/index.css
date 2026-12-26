@@ -261,20 +261,8 @@ a { color: inherit; text-decoration: none; }
 .wa-settings-top-note { display: flex; align-items: center; gap: 6px; color: #6e8977; font-size: 9px; }
 .wa-settings-top-note svg { color: #359368; }
 .wa-settings-content { width: min(100%, 875px); margin: 0 auto; padding: 28px 24px 40px; }
-.wa-settings-kicker { margin-bottom: 8px; color: #829188; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.wa-settings-heading { margin-bottom: 18px; }
 .wa-settings-heading h1 { margin: 0; color: #20352a; font-size: clamp(22px, 3vw, 28px); font-weight: 750; letter-spacing: -.045em; }
-.wa-settings-heading p { max-width: 580px; margin: 8px 0 0; color: #728178; font-size: 11px; line-height: 1.65; }
-.wa-setup-progress { display: flex; align-items: center; gap: 12px; margin: 23px 0 16px; padding: 13px 17px; background: #fff; border: 1px solid #e6ede8; border-radius: 12px; box-shadow: 0 2px 8px rgba(23,60,35,.025); }
-.wa-setup-step { display: flex; min-width: 0; align-items: center; gap: 9px; color: #86938a; }
-.wa-setup-step > span { display: grid; width: 27px; height: 27px; flex: 0 0 auto; place-items: center; color: #7f9085; background: #f1f5f2; border: 1px solid #e8eeea; border-radius: 50%; font-size: 8px; font-weight: 750; }
-.wa-setup-step > div { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
-.wa-setup-step strong { color: #52675a; font-size: 9px; font-weight: 700; white-space: nowrap; }
-.wa-setup-step small { color: #9ba69e; font-size: 8px; white-space: nowrap; }
-.wa-setup-step.is-current > span { color: #fff; background: #228253; border-color: #228253; box-shadow: 0 0 0 3px #e5f3e9; }
-.wa-setup-step.is-current strong { color: #1b603c; }
-a.wa-setup-step { text-decoration: none; cursor: pointer; }
-a.wa-setup-step:hover strong { color: #1b603c; }
-.wa-step-chevron { flex: 0 0 auto; color: #bdc8c0; }
 .wa-setup-warning { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 16px; padding: 12px 14px; color: #785e2f; background: #fbf7e9; border: 1px solid #f0e7c9; border-radius: 10px; }
 .wa-warning-icon { display: grid; width: 22px; height: 22px; flex: 0 0 auto; place-items: center; color: #aa8438; background: #f6edcf; border-radius: 7px; }
 .wa-setup-warning strong { display: block; margin: 1px 0 4px; color: #705525; font-size: 10px; }
@@ -382,12 +370,6 @@ a.wa-setup-step:hover strong { color: #1b603c; }
   .wa-settings-topbar { min-height: 49px; padding: 0 13px; }
   .wa-settings-top-note { max-width: 160px; font-size: 7px; line-height: 1.35; }
   .wa-settings-content { padding: 22px 13px 30px; }
-  .wa-setup-progress { gap: 5px; padding: 10px 8px; }
-  .wa-setup-step { gap: 5px; }
-  .wa-setup-step > span { width: 23px; height: 23px; font-size: 7px; }
-  .wa-setup-step strong { font-size: 7px; }
-  .wa-setup-step small { max-width: 75px; overflow: hidden; font-size: 7px; text-overflow: ellipsis; }
-  .wa-step-chevron { width: 11px; }
   .wa-setup-warning { padding: 10px; }
   .wa-setup-warning p { font-size: 8px; }
   .wa-settings-tabs button, .wa-settings-tabs a { gap: 5px; padding: 0 5px; font-size: 8px; }

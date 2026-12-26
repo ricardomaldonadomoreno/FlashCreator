@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { ArrowLeft, BookOpen, ChevronRight, CircleAlert, LockKeyhole, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, CircleAlert, LockKeyhole, MessageCircle, ShieldCheck, Sparkles } from "lucide-react";
 import WaAppShell from "@/components/WaAppShell";
 import { apiRequest, supabase } from "@/lib/supabase";
 import { SettingsContext, emptySettings, type SettingsResponse } from "./settings-context";
@@ -34,16 +34,7 @@ export default function SettingsLayout({ children }: Props) {
         </header>
         <div className="wa-settings-content">
           <div className="wa-settings-heading">
-            <div className="wa-settings-kicker">CONFIGURACIÓN DEL ESPACIO</div>
-            <h1>Conecta tus herramientas</h1>
-            <p>Autoriza WhatsApp con Meta y configura el asistente. Tú mantienes el control de cada envío.</p>
-          </div>
-          <div className="wa-setup-progress">
-            <div className={`wa-setup-step ${supabase ? "is-active" : "is-current"}`}><span>01</span><div><strong>Cuenta</strong><small>{supabase ? "Sesión activa" : "Supabase pendiente"}</small></div></div>
-            <ChevronRight size={16} className="wa-step-chevron" />
-            <Link href="/ajustes/whatsapp" className={`wa-setup-step ${section === "whatsapp" ? "is-current" : ""}`}><span>02</span><div><strong>WhatsApp</strong><small>Meta Cloud API</small></div></Link>
-            <ChevronRight size={16} className="wa-step-chevron" />
-            <Link href="/ajustes/agente" className={`wa-setup-step ${section === "agente" ? "is-current" : ""}`}><span>03</span><div><strong>Asistente</strong><small>OpenRouter</small></div></Link>
+            <h1>Configuración de espacio</h1>
           </div>
           {!supabase && <div className="wa-setup-warning"><span className="wa-warning-icon"><CircleAlert size={17} /></span><div><strong>Vista de demostración</strong><p>Configura las variables de Supabase en Vercel para habilitar inicio de sesión y almacenamiento seguro.</p></div></div>}
           {loadError && <div className="wa-setup-warning"><span className="wa-warning-icon"><CircleAlert size={17} /></span><div><strong>No se pudo consultar Supabase</strong><p>{loadError}</p></div></div>}
