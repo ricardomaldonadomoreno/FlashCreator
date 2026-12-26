@@ -6,7 +6,7 @@ import { getMetaConnectionStatus } from "./security/metaConnection.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 import { readPublicWebPage } from "./security/publicWebPage.js";
 import { hasAudioOutput, isAutomaticFreeChain, isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, resolveOpenRouterChain, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
-import { isModelLimitError, shouldTryNextModelMode } from "./security/openrouterFallback.js";
+import { isModelLimitError, modelHopDelayMs, shouldTryNextModelMode } from "./security/openrouterFallback.js";
 import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
 import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./security/agentSkillTemplates.js";
 
@@ -84,7 +84,7 @@ async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
   if (!openRouterCatalogPromise) {
     openRouterCatalogPromise = (async () => {
       try {
-        const response = await fetch(openRouterTextChatModelsUrl(), { headers: { Authorization: `Bearer ${apiKey}` } });
+        const response = await fetch(openRouterTextChatModelsUrl(), { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) });
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(result.data)) return null;
         return result.data.filter(isTextOnlyChatModel);
@@ -161,6 +161,13 @@ async function readStreamingResponse(response: Response): Promise<any> {
   return { choices: [{ message: { content: text } }] };
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// ponytail: techo por intento de modelo. Sin este corte, un modelo colgado se come toda la función y la cadena nunca avanza al siguiente. Subir solo si un modelo legítimo tarda más en responder.
+const OPENROUTER_MODEL_TIMEOUT_MS = 20_000;
+
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
   // Sin corte artificial: la cadena es la lista completa que manda
@@ -182,11 +189,24 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   for (let index = 0; index < candidates.length; index++) {
     const model = candidates[index];
     if (automaticFreeChain) console.info(`[openrouter:auto] probando ${index + 1}/${candidates.length}: ${model}`);
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ ...payload, model, stream: false, provider: { allow_fallbacks: true, require_parameters: false } }),
-    });
+    let response: Response;
+    try {
+      response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...payload, model, stream: false, provider: { allow_fallbacks: true, require_parameters: false } }),
+        signal: AbortSignal.timeout(OPENROUTER_MODEL_TIMEOUT_MS),
+      });
+    } catch (error) {
+      // ponytail: timeout/red de UN modelo no aborta la cadena: se anota como su error y se salta al siguiente, igual que un 429.
+      const reason = error instanceof Error ? error.message : "error de red";
+      if (automaticFreeChain) console.info(`[openrouter:auto] ${model} -> sin respuesta: ${reason}`);
+      lastResponse = null;
+      lastResult = { error: { message: `Sin respuesta de ${model} (${reason})` } };
+      lastModel = model;
+      if (index < candidates.length - 1) continue;
+      break;
+    }
     const result: any = await readStreamingResponse(response);
     const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
     lastResponse = response;
@@ -218,10 +238,14 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
     if (!shouldTryNextModelMode(response.status, result, automaticFreeChain)) return { response, result, model, usedFallback: index > 0 };
     // Hubo un fallo que hace saltar al siguiente modelo: la lista que
     // traíamos puede estar rotada. Se invalida para que la próxima
-    // llamada consulte el catálogo fresco de OpenRouter. El salto al
-    // siguiente modelo es inmediato: solo se llama a otro modelo
-    // gratuito cuando el que se estaba probando falla.
+    // llamada consulte el catálogo fresco de OpenRouter. Solo se llama
+    // a otro modelo gratuito cuando el que se estaba probando falla.
     invalidateOpenRouterCatalog();
+    // ponytail: tras un 429 sí se espera (Retry-After o 1 s): saltar en ráfaga quema toda la cadena contra el límite por minuto de la cuenta gratuita y ningún modelo llega a responder. Otros errores saltan al instante.
+    if (index < candidates.length - 1) {
+      const delayMs = modelHopDelayMs(response.status, response.headers.get("retry-after"), automaticFreeChain);
+      if (delayMs > 0) await sleepMs(delayMs);
+    }
   }
   const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
   const emptyReply = lastResponse?.ok && !(typeof lastResult?.choices?.[0]?.message?.content === "string" && lastResult.choices[0].message.content.trim());

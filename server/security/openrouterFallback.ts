@@ -80,3 +80,19 @@ export function shouldTryNextModelMode(status: number, result: any, automaticFre
   }
   return false;
 }
+
+/**
+ * Espera antes de saltar al siguiente modelo tras un 429 en la cadena
+ * automática. OpenRouter puede mandar `Retry-After` (segundos): se
+ * respeta tal cual, con techo de 15 s para no quemar el presupuesto de
+ * la función. Sin cabecera, 1 s entre modelos: saltar en ráfaga golpea
+ * el límite por minuto de la cuenta gratuita y ningún modelo alcanza a
+ * responder. Solo aplica a 429 en modo automático; cualquier otro fallo
+ * salta al instante al siguiente modelo de la lista fresca.
+ */
+export function modelHopDelayMs(status: number, retryAfter: string | null, automaticFreeChain: boolean): number {
+  if (!automaticFreeChain || status !== 429) return 0;
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds * 1000, 15000);
+  return 1000;
+}
