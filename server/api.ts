@@ -586,13 +586,17 @@ export function registerApiRoutes(app: Express) {
     // manual que validar ni lista guardada que arrastrar. El campo model
     // guarda el último modelo gratuito que respondió bien (lo respalda
     // el backend tras cada éxito y la UI no lo muestra como modelo fijo);
-    // si ya hay un modelo guardado que funcionó (en manual o en un éxito
-    // automático anterior), se conserva como punto de partida: la cadena
-    // arranca desde ahí si sigue en el catálogo fresco de OpenRouter.
+    // al tildar el toggle se limpia cualquier modelo elegido a mano para
+    // que la cadena automática arranque desde la primera opción gratuita
+    // fresca que mande OpenRouter, sin arrastrar la elección manual.
     // El toggle puede venir en este mismo PATCH o ya estar guardado así.
     const wantsAutomatic = existing.provider === "openrouter" && (hasFallbackFreeOnly ? req.body.fallbackFreeOnly === true : existing.fallback_free_only !== false);
     if (wantsAutomatic) {
       patch.fallback_models = [];
+      // Solo al pasar de manual a automático se limpia el modelo a mano.
+      // Si ya estaba en automático, el model guardado es el último
+      // gratuito que funcionó y debe conservarse como punto de partida.
+      if (existing.fallback_free_only === false) patch.model = null;
     } else if (existing.provider === "openrouter" && model) {
       try {
         const { response, result, models } = await fetchOpenRouterTextChatModels(decryptSecret(existing.encrypted_api_key));

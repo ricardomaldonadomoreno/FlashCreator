@@ -68,11 +68,16 @@ export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [
  * Modo automático de OpenRouter: activo cuando el proveedor es OpenRouter
  * y la opción «Cadena automática de modelos gratuitos» está tildada
  * (fallback_free_only !== false). En este modo no hay modelo principal
- * elegido a mano: el único filtro válido es ese toggle. El campo
- * `provider.model` guarda el último modelo gratuito que respondió bien
- * (lo respalda el backend tras cada éxito); la próxima llamada arranca
- * desde ahí si sigue en el catálogo fresco, y si no, desde el primer
- * gratuito fresco que mande OpenRouter.
+ * elegido a mano: el único filtro válido es ese toggle. El backend
+ * consulta el catálogo vigente de OpenRouter en cada llamada, filtra
+ * solo gratuitos en el orden exacto recibido y arranca desde la primera
+ * opción de esa lista fresca; el usuario no ve ni elige ese modelo.
+ * El campo `provider.model` solo guarda, de forma interna, el último
+ * gratuito que respondió bien en modo automático (lo respalda el
+ * backend tras cada éxito): la próxima llamada arranca desde ahí si
+ * sigue en el catálogo fresco, sin volver a tropezar con los anteriores.
+ * Si ese guardado falla, la misma llamada sigue con el resto de la
+ * lista fresca y respalda el siguiente que sí funcione.
  */
 export function isAutomaticFreeChain(provider: any): boolean {
   return provider?.provider === "openrouter" && provider?.fallback_free_only !== false;
@@ -88,13 +93,14 @@ export function isAutomaticFreeChain(provider: any): boolean {
  *   guardar esa lista en la base. Si el elegido falla, la llamada salta
  *   sola al siguiente de esa lista fresca.
  * - Automático (OpenRouter con el toggle tildado): la cadena es la lista
- *   de modelos gratuitos aptos para chat tal como la manda OpenRouter,
- *   en su orden exacto. Si el modelo guardado (último que respondió
- *   bien, respaldado por el backend en Supabase) sigue en esa lista
- *   fresca, la llamada arranca desde él para no volver a tropezar con
- *   los saturados anteriores; si ya no está, arranca desde el primer
- *   gratuito fresco. Si el catálogo no responde o no hay gratuitos, no
- *   se inventa ningún modelo fijo: la cadena queda vacía.
+ *   de modelos gratuitos de texto tal como la manda OpenRouter, en su
+ *   orden exacto, sin que el usuario elija ninguno. Si hay un modelo
+ *   respaldado por el backend (último gratuito automático que respondió
+ *   bien) y sigue en esa lista fresca, la llamada arranca desde él para
+ *   no volver a tropezar con los saturados anteriores; si no hay ninguno
+ *   respaldado, o ya no está en el catálogo, arranca desde la primera
+ *   opción gratuita fresca. Si el catálogo no responde o no hay
+ *   gratuitos, no se inventa ningún modelo fijo: la cadena queda vacía.
  * - Otros proveedores: comportamiento legacy (modelo guardado y sus
  *   respaldos guardados), sin catálogo de OpenRouter.
  */
