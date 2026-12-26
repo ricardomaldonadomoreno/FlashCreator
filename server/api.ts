@@ -222,7 +222,7 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
     ? ` OpenRouter agotó tu cuota diaria de modelos gratuitos (${rateLimitedModels} modelos probados, todos con límite alcanzado): ese límite es por cuenta, no por modelo, así que cambiar de modelo no lo resuelve. Se reinicia a las 00:00 UTC. Para tener 1.000 solicitudes gratuitas al día, compra al menos 10 créditos una sola vez en openrouter.ai (tus créditos no se gastan en modelos gratuitos).`
     : "";
   const triedHint = automaticFreeChain && candidates.length > 0
-    ? ` Se probaron ${candidates.length} modelos gratuitos frescos de OpenRouter; último: ${lastModel}.`
+    ? ` Se probaron ${candidates.length} modelos gratuitos frescos de OpenRouter; último: ${lastModel}. Cadena fresca recibida (${candidates.length}): ${candidates.join(", ")}.`
     : "";
   lastResult = {
     ...(lastResult && typeof lastResult === "object" ? lastResult : {}),
