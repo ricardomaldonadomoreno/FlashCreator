@@ -78,13 +78,18 @@ function providerErrorMessage(result: any, status: number): string {
 // ventana fijada por la app sirve modelos muertos. Solo se comparte la
 // petición en curso entre llamadas simultáneas; nada queda guardado entre
 // llamadas, así una instancia caliente de Vercel nunca sirve una cadena vieja.
+// En automático SIN Authorization a propósito: con API key, OpenRouter
+// devuelve solo los modelos disponibles para esa cuenta (filtrados por su
+// privacidad/guardrails) y la cadena automática queda corta. Sin clave
+// devuelve la lista pública completa de gratuitos, que es la que debe
+// probarse. En manual se mantiene la clave como hasta ahora.
 let openRouterCatalogPromise: Promise<any[] | null> | null = null;
 
-async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
+async function fetchOpenRouterCatalog(apiKey?: string): Promise<any[] | null> {
   if (!openRouterCatalogPromise) {
     openRouterCatalogPromise = (async () => {
       try {
-        const response = await fetch(openRouterTextChatModelsUrl(), { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) });
+        const response = await fetch(openRouterTextChatModelsUrl(), { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined, signal: AbortSignal.timeout(10_000) });
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(result.data)) return null;
         return result.data.filter(isTextOnlyChatModel);
@@ -142,7 +147,7 @@ async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ m
   // elegido primero y el resto del catálogo detrás. Sin caché entre
   // llamadas y sin listas guardadas en la base.
   if (provider?.provider !== "openrouter") return resolveOpenRouterChain(provider, null);
-  const catalog = await fetchOpenRouterCatalog(apiKey);
+  const catalog = await fetchOpenRouterCatalog(isAutomaticFreeChain(provider) ? undefined : apiKey);
   return resolveOpenRouterChain(provider, catalog);
 }
 
