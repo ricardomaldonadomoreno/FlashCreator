@@ -68,10 +68,10 @@ export default function AgentProviders({ locked }: Props) {
         return;
       }
       // Automático, uno por uno: la lista fresca se carga una sola vez y
-      // cada candidato se manda SOLO al backend, que lo registra en
-      // Supabase (agent_providers.model) antes de probarlo. Si falla, el
-      // backend ya dejó registrado ese modelo y aquí se manda el
-      // siguiente: nunca 15 llamadas a la vez ni en ráfaga.
+      // cada candidato se manda SOLO al backend para probarlo. El backend
+      // no guarda nada antes de probar: solo registra el modelo que
+      // responde, tras el éxito. Si uno falla, aquí se manda el siguiente:
+      // nunca 15 llamadas a la vez.
       const { models } = await apiRequest<{ models: ModelOption[] }>(`/api/providers/${activeProvider.id}/models`);
       const freeModels = models.filter(model => model.isFree).map(model => model.id);
       if (freeModels.length === 0) throw new Error("La lista fresca de OpenRouter no trajo modelos gratuitos.");
@@ -88,14 +88,14 @@ export default function AgentProviders({ locked }: Props) {
           return;
         } catch (error) {
           // Evidencia por intento: cuánto tardó ESTE modelo en responder o
-          // rechazar, igual que midiendo una prueba manual a mano. Y pausa
-          // antes del siguiente: sin ella los 15 intentos salían en ráfaga
-          // dentro del mismo minuto y quemaban la cuota gratuita (20/min).
+          // rechazar, igual que midiendo una prueba manual a mano.
           const detail = error instanceof Error ? error.message : "sin respuesta";
           const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
           lastMessage = `${candidate}: ${detail} (${elapsed} s)`;
           setTestingModel(`✗ ${index + 1}/${freeModels.length} · ${candidate} — falló en ${elapsed} s`);
-          if (index < freeModels.length - 1) await new Promise(resolve => setTimeout(resolve, 3000));
+          // ponytail: sin pausa entre candidatos. La pausa de 3 s quemaba el
+          // presupuesto de 60 s de la función y la prueba moría antes de
+          // llegar al modelo que sí responde.
         }
       }
       throw new Error(`Ningún modelo gratuito respondió. Último fallo: ${lastMessage}.`);

@@ -81,17 +81,3 @@ export function shouldTryNextModelMode(status: number, result: any, automaticFre
   return false;
 }
 
-/**
- * Espera antes de saltar al siguiente modelo en la cadena automática.
- * La cuenta gratuita permite 20 solicitudes/min: mínimo 3 s entre
- * modelos para no quemar ese límite con la propia cadena. Si
- * OpenRouter manda `Retry-After` (segundos) mayor, manda ese, con techo
- * de 15 s para no quemar el presupuesto de la función. En manual no se
- * espera nunca.
- */
-export function modelHopDelayMs(status: number, retryAfter: string | null, automaticFreeChain: boolean): number {
-  if (!automaticFreeChain) return 0;
-  const seconds = Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds > 0) return Math.min(Math.max(seconds * 1000, 3000), 15000);
-  return 3000;
-}
