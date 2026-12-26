@@ -73,24 +73,21 @@ function providerErrorMessage(result: any, status: number): string {
   return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
 }
 
-// Catálogo de OpenRouter SIN caché de tiempo: cada resolución pide la
-// lista vigente, porque OpenRouter la rota sin avisar (día, usuario,
-// región) y cualquier ventana fijada por la app sirve modelos muertos.
-// Solo se comparte la petición en curso entre llamadas simultáneas.
-let openRouterCatalogCache: { models: any[]; expiresAt: number } | null = null;
+// Catálogo de OpenRouter SIN caché: cada resolución pide la lista vigente,
+// porque OpenRouter la rota sin avisar (día, usuario, región) y cualquier
+// ventana fijada por la app sirve modelos muertos. Solo se comparte la
+// petición en curso entre llamadas simultáneas; nada queda guardado entre
+// llamadas, así una instancia caliente de Vercel nunca sirve una cadena vieja.
 let openRouterCatalogPromise: Promise<any[] | null> | null = null;
 
 async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
-  if (openRouterCatalogCache) return openRouterCatalogCache.models;
   if (!openRouterCatalogPromise) {
     openRouterCatalogPromise = (async () => {
       try {
         const response = await fetch(openRouterTextChatModelsUrl(), { headers: { Authorization: `Bearer ${apiKey}` } });
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(result.data)) return null;
-        const models = result.data.filter(isTextOnlyChatModel);
-        openRouterCatalogCache = { models, expiresAt: Number.POSITIVE_INFINITY };
-        return models;
+        return result.data.filter(isTextOnlyChatModel);
       } catch {
         return null;
       } finally {
@@ -103,12 +100,12 @@ async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
 
 /**
  * OpenRouter rota sus modelos gratuitos sin avisar (día, usuario, región).
- * Cuando una llamada salta de modelo por un fallo de cuota/disponibilidad,
- * la lista en memoria puede ya estar vieja: se invalida para que la
- * próxima resolución vuelva a pedir el catálogo vigente de OpenRouter.
+ * Como ya no hay caché entre llamadas, no hay nada que invalidar: la
+ * próxima resolución siempre pide el catálogo vigente de OpenRouter.
+ * Se mantiene la llamada para no tocar los puntos que saltan de modelo.
  */
 function invalidateOpenRouterCatalog() {
-  openRouterCatalogCache = null;
+  // Sin caché persistente: cada llamada vuelve a consultar a OpenRouter.
 }
 
 /**
@@ -521,10 +518,11 @@ export function registerApiRoutes(app: Express) {
     try {
       const { response, result, models: catalog } = await fetchOpenRouterTextChatModels(decryptSecret(provider.encrypted_api_key));
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
+      // Orden EXACTO de OpenRouter, sin reordenar ni cortar: la app no
+      // decide posiciones. Los gratuitos van marcados con isFree para que
+      // se reconozcan, pero quedan donde OpenRouter los puso.
       const models = catalog
-        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null, isFree: isFreeChatModel(model) }))
-        .sort((left: any, right: any) => Number(right.isFree) - Number(left.isFree) || left.name.localeCompare(right.name, "es"))
-        .slice(0, 1000);
+        .map((model: any) => ({ id: model.id, name: typeof model.name === "string" ? model.name : model.id, contextLength: typeof model.context_length === "number" ? model.context_length : null, isFree: isFreeChatModel(model) }));
       return res.json({ models });
     } catch {
       return jsonError(res, 502, "No se pudo consultar la lista de modelos de OpenRouter.");
