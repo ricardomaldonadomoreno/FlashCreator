@@ -203,6 +203,14 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   return { response: new Response(JSON.stringify({ error: { message: "No hay modelos gratuitos disponibles en la lista fresca de OpenRouter." } }), { status: 502, headers: { "Content-Type": "application/json" } }), result: { error: { message: "No hay modelos gratuitos disponibles en la lista fresca de OpenRouter." } }, model: "", usedFallback: false };
 }
 
+// ponytail: prueba mínima de la cadena automática. Cada candidato recibe
+// SOLO este ping (2 tokens de entrada, 1 de salida), nunca el mensaje real
+// del usuario: mandar instrucciones + historial a cada modelo hasta que uno
+// responda quemaba tokens y tiempo en cada salto. El mensaje real se envía
+// una sola vez, y solo al modelo que ya respondió al ping. En manual no se
+// usa: ahí el modelo elegido recibe el mensaje real directo, como siempre.
+const AUTO_PING_PAYLOAD = { temperature: 0, max_tokens: 1, messages: [{ role: "user", content: "ping" }] };
+
 async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false, pass = 1) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
   // Sin corte artificial: la cadena es la lista completa que manda
@@ -227,6 +235,45 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     if (automaticFreeChain) console.info(`[openrouter:auto] probando ${index + 1}/${candidates.length}: ${model}`);
     let response: Response;
     try {
+      // ponytail: en automático primero va el ping mínimo; el payload real
+      // solo viaja al modelo que ya lo superó (ver bloque response.ok).
+      const ping = automaticFreeChain
+        ? await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ ...AUTO_PING_PAYLOAD, model, stream: false, provider: { allow_fallbacks: true, require_parameters: false } }),
+            signal: AbortSignal.timeout(OPENROUTER_MODEL_TIMEOUT_MS),
+          })
+        : null;
+      const pingResult: any = ping ? await readStreamingResponse(ping) : null;
+      const pingContent = pingResult?.choices?.[0]?.message?.content;
+      const pingOk = !ping || (ping.ok && typeof pingContent === "string" && pingContent.trim());
+      if (ping && !pingOk) {
+        // El candidato no superó el ping: se anota SU error y se salta al
+        // siguiente, sin haber gastado el mensaje real en él.
+        response = ping;
+        lastResponse = ping;
+        lastResult = pingResult;
+        lastModel = model;
+        const pingDetail = typeof pingResult?.error?.message === "string" ? pingResult.error.message.toLowerCase() : "";
+        if (automaticFreeChain) console.info(`[openrouter:auto] ${model} -> ping HTTP ${ping.status}${pingDetail ? `: ${pingDetail.slice(0, 160)}` : ""}`);
+        if (ping.status === 429) {
+          rateLimitedModelIds.add(model);
+          if (/insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(pingDetail)) accountBlocked = true;
+        }
+        if (ping.status === 400 && pingDetail.includes("modalit")) {
+          invalidateOpenRouterCatalog();
+          if (index < candidates.length - 1) continue;
+          return { response: ping, result: pingResult, model, usedFallback: index > 0 };
+        }
+        if (!shouldTryNextModelMode(ping.status, pingResult, automaticFreeChain)) return { response: ping, result: pingResult, model, usedFallback: index > 0 };
+        invalidateOpenRouterCatalog();
+        if (index < candidates.length - 1 && Date.now() - chainStartedAt >= OPENROUTER_CHAIN_BUDGET_MS) {
+          if (automaticFreeChain) console.info(`[openrouter:auto] presupuesto de cadena agotado tras ${index + 1}/${candidates.length} modelos; se corta aquí`);
+          break;
+        }
+        continue;
+      }
       response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers,
@@ -270,6 +317,9 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
       if (index < candidates.length - 1) continue;
       return { response, result, model, usedFallback: index > 0 };
     }
+    // ponytail: el modelo superó el ping pero falló con el mensaje real
+    // (p. ej. contexto/tokens): no se reintenta con él; se salta al
+    // siguiente, que recibirá su propio ping mínimo primero.
     if (!shouldTryNextModelMode(response.status, result, automaticFreeChain)) return { response, result, model, usedFallback: index > 0 };
     // Hubo un fallo que hace saltar al siguiente modelo: la lista que
     // traíamos puede estar rotada. Se invalida para que la próxima
@@ -308,6 +358,9 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     ...(lastResult && typeof lastResult === "object" ? lastResult : {}),
     error: { message: `Ningún modelo de la cadena respondió. Último error${summary}.${triedHint}${quotaHint} La cadena se actualiza sola desde OpenRouter; revisa tu API key en Ajustes > Agente.` },
   };
+  // ponytail: ninguna lista se guarda jamás. De la cadena solo persiste,
+  // en los call sites vía rememberWorkingFreeModel, el modelo que ya
+  // respondió de verdad. Aquí no se escribe nada en Supabase.
   return { response: lastResponse ?? new Response(JSON.stringify({ error: { message: "No hay modelos disponibles para la solicitud." } }), { status: 502, headers: { "Content-Type": "application/json" } }), result: lastResult ?? { error: { message: "No hay modelos disponibles para la solicitud." } }, model: lastModel, usedFallback: candidates.length > 1 };
 }
 
