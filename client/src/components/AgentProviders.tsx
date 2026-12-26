@@ -79,6 +79,7 @@ export default function AgentProviders({ locked }: Props) {
       for (let index = 0; index < freeModels.length; index++) {
         const candidate = freeModels[index];
         setTestingModel(`${index + 1}/${freeModels.length} · ${candidate}`);
+        const startedAt = Date.now();
         try {
           const result = await apiRequest<ConnectionTestResult>("/api/providers/test", { method: "POST", body: JSON.stringify({ model: candidate }) });
           setTestResult(result);
@@ -86,7 +87,15 @@ export default function AgentProviders({ locked }: Props) {
           toast.success("Conexión del agente verificada", { description: `${result.modelUsed} respondió en ${(result.latencyMs / 1000).toFixed(1)} s.` });
           return;
         } catch (error) {
-          lastMessage = `${candidate}: ${error instanceof Error ? error.message : "sin respuesta"}`;
+          // Evidencia por intento: cuánto tardó ESTE modelo en responder o
+          // rechazar, igual que midiendo una prueba manual a mano. Y pausa
+          // antes del siguiente: sin ella los 15 intentos salían en ráfaga
+          // dentro del mismo minuto y quemaban la cuota gratuita (20/min).
+          const detail = error instanceof Error ? error.message : "sin respuesta";
+          const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+          lastMessage = `${candidate}: ${detail} (${elapsed} s)`;
+          setTestingModel(`✗ ${index + 1}/${freeModels.length} · ${candidate} — falló en ${elapsed} s`);
+          if (index < freeModels.length - 1) await new Promise(resolve => setTimeout(resolve, 3000));
         }
       }
       throw new Error(`Ningún modelo gratuito respondió. Último fallo: ${lastMessage}.`);
