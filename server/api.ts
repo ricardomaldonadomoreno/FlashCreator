@@ -124,10 +124,11 @@ function invalidateOpenRouterCatalog() {
  * Respalda en Supabase el modelo gratuito que respondió bien en modo
  * automático: es el test real del backend, que prueba la lista fresca
  * modelo por modelo hasta encontrar uno que responda y lo guarda como
- * activo interno de esta cuenta. No es un modelo fijo elegido a mano ni
- * rota el inicio de la próxima cadena: cada llamada vuelve a recorrer
- * la lista fresca completa desde su primera opción. En modo manual u
- * otros proveedores no se toca nada.
+ * modelo operativo activo de esta cuenta. La próxima llamada arranca
+ * desde ahí si sigue en el catálogo fresco, sin volver a probar los
+ * anteriores; solo salta a otro cuando ese operativo falla. No es un
+ * modelo fijo elegido a mano. En modo manual u otros proveedores no se
+ * toca nada.
  */
 async function rememberWorkingFreeModel(db: Supabase, ownerId: string, provider: any, workingModel: string) {
   if (!isAutomaticFreeChain(provider) || !workingModel || workingModel === provider.model) return;
@@ -143,25 +144,6 @@ async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ m
   if (provider?.provider !== "openrouter") return resolveOpenRouterChain(provider, null);
   const catalog = await fetchOpenRouterCatalog(apiKey);
   return resolveOpenRouterChain(provider, catalog);
-}
-
-function sleepMs(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/**
- * Espera antes de probar el siguiente modelo gratuito tras un 429.
- * OpenRouter puede mandar `Retry-After` (segundos): se respeta tal cual.
- * Sin esa cabecera se espera 1 segundo entre modelos para no disparar
- * los 6 gratuitos en ráfaga contra el límite de 20 solicitudes/minuto
- * de la cuenta gratuita. No reintenta el mismo modelo: solo espacía el
- * salto al siguiente de la lista fresca.
- */
-function modelHopDelayMs(response: Response, automaticFreeChain: boolean): number {
-  if (!automaticFreeChain) return 0;
-  const retryAfter = Number(response.headers.get("retry-after"));
-  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 15000);
-  return 1000;
 }
 
 async function readStreamingResponse(response: Response): Promise<any> {
@@ -236,15 +218,10 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
     if (!shouldTryNextModelMode(response.status, result, automaticFreeChain)) return { response, result, model, usedFallback: index > 0 };
     // Hubo un fallo que hace saltar al siguiente modelo: la lista que
     // traíamos puede estar rotada. Se invalida para que la próxima
-    // llamada consulte el catálogo fresco de OpenRouter. Antes de saltar
-    // se espera lo que pida OpenRouter (`Retry-After`) o 1 segundo en
-    // automático, para que el siguiente modelo no entre en ráfaga contra
-    // el límite por minuto de la cuenta gratuita.
+    // llamada consulte el catálogo fresco de OpenRouter. El salto al
+    // siguiente modelo es inmediato: solo se llama a otro modelo
+    // gratuito cuando el que se estaba probando falla.
     invalidateOpenRouterCatalog();
-    if (index < candidates.length - 1) {
-      const delayMs = modelHopDelayMs(response, automaticFreeChain);
-      if (delayMs > 0) await sleepMs(delayMs);
-    }
   }
   const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
   const emptyReply = lastResponse?.ok && !(typeof lastResult?.choices?.[0]?.message?.content === "string" && lastResult.choices[0].message.content.trim());

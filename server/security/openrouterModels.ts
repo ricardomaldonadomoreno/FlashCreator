@@ -70,16 +70,14 @@ export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [
  * (fallback_free_only !== false). En este modo no hay modelo principal
  * elegido a mano: el único filtro válido es ese toggle. El backend
  * consulta el catálogo vigente de OpenRouter en cada llamada, filtra
- * solo gratuitos en el orden exacto recibido y arranca desde la primera
- * opción de esa lista fresca; el usuario no ve ni elige ese modelo.
- * El campo `provider.model` solo guarda, de forma interna, el último
- * gratuito que respondió bien en modo automático (lo respalda el
- * backend tras cada éxito): la próxima llamada arranca desde ahí si
- * sirve como referencia interna de salud, pero NO rota el inicio de la
- * cadena: cada llamada vuelve a recorrer la lista fresca completa desde
- * su primera opción, porque la capacidad gratuita rota por minuto.
- * Si ese guardado falla, la misma llamada sigue con el resto de la
- * lista fresca y respalda el siguiente que sí funcione.
+ * solo gratuitos en el orden exacto recibido. El campo `provider.model`
+ * guarda, de forma interna, el último gratuito que respondió bien en
+ * modo automático (lo respalda el backend tras cada éxito): es el
+ * modelo operativo de esta cuenta. La próxima llamada arranca desde
+ * ahí si sigue en el catálogo fresco; si no hay ninguno respaldado, o
+ * ya no está en la lista, arranca desde la primera opción gratuita
+ * fresca. Solo se salta a otro modelo cuando el operativo falla, y el
+ * siguiente que responda pasa a ser el nuevo operativo guardado.
  */
 export function isAutomaticFreeChain(provider: any): boolean {
   return provider?.provider === "openrouter" && provider?.fallback_free_only !== false;
@@ -96,13 +94,16 @@ export function isAutomaticFreeChain(provider: any): boolean {
  *   sola al siguiente de esa lista fresca.
  * - Automático (OpenRouter con el toggle tildado): la cadena es la lista
  *   de modelos gratuitos de texto tal como la manda OpenRouter, en su
- *   orden exacto, sin que el usuario elija ninguno y sin rotar el inicio:
- *   siempre arranca desde la primera opción gratuita fresca y avanza en
- *   ese orden. El modelo respaldado por el backend (último gratuito
- *   automático que respondió bien) queda guardado solo como referencia
- *   interna y se actualiza tras cada éxito; no pone ningún modelo
- *   primero ni recorta la lista. Si el catálogo no responde o no hay
- *   gratuitos, no se inventa ningún modelo fijo: la cadena queda vacía.
+ *   orden exacto, sin que el usuario elija ninguno. Si hay un modelo
+ *   operativo respaldado por el backend (el último gratuito automático
+ *   que respondió bien) y sigue en esa lista fresca, la llamada arranca
+ *   desde ahí sin volver a probar los anteriores; el resto de la lista
+ *   fresca queda detrás en orden, sin duplicarlo ni recortar a nadie.
+ *   Si no hay operativo respaldado, o ya no está en el catálogo, arranca
+ *   desde la primera opción gratuita fresca. Solo hay salto de modelo
+ *   cuando el que se está probando falla. Si el catálogo no responde o
+ *   no hay gratuitos, no se inventa ningún modelo fijo: la cadena queda
+ *   vacía.
  * - Otros proveedores: comportamiento legacy (modelo guardado y sus
  *   respaldos guardados), sin catálogo de OpenRouter.
  */
@@ -112,12 +113,15 @@ export function resolveOpenRouterChain(provider: any, catalog: any[] | null): { 
     if (!Array.isArray(catalog)) return { model: "", fallbackModels: [] };
     const dynamic = selectDynamicFreeChatModels(catalog, []);
     if (dynamic.length === 0) return { model: "", fallbackModels: [] };
-    // Sin rotación desde el guardado: la cadena automática siempre es la
-    // lista fresca completa en el orden exacto de OpenRouter. El modelo
-    // respaldado por el backend no pone a nadie primero ni recorta nada;
-    // solo se actualiza tras un éxito para que todos los chats de esta
-    // cuenta compartan el último gratuito que respondió bien.
-    return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
+    // El operativo guardado (último gratuito automático que respondió
+    // bien) va primero si sigue en la lista fresca; detrás queda el
+    // resto en el orden exacto de OpenRouter, sin duplicarlo. Si no hay
+    // operativo respaldado, o ya salió del catálogo, se arranca desde la
+    // primera opción gratuita fresca. Nada se descarta: si el operativo
+    // falla, la misma llamada sigue con los siguientes de la lista.
+    const startIndex = preferred ? dynamic.indexOf(preferred) : -1;
+    if (startIndex < 0) return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
+    return { model: preferred, fallbackModels: [...dynamic.slice(startIndex + 1), ...dynamic.slice(0, startIndex)] };
   }
   if (provider?.provider !== "openrouter") {
     const saved = Array.isArray(provider?.fallback_models) ? provider.fallback_models.filter((item: any) => typeof item === "string" && item.trim()) : [];
