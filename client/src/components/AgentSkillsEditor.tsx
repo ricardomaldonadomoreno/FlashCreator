@@ -49,6 +49,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   const [savedSkills, setSavedSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [saving, setSaving] = useState(false);
+  const [sectionOpen, setSectionOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [migrated, setMigrated] = useState(false);
   const [error, setError] = useState("");
@@ -65,7 +66,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         setSkills(result.skills);
         setSavedSkills(result.skills);
         setMigrated(result.migrated);
-        if (result.skills[0]?.id) setExpandedId(result.skills[0].id);
+        setExpandedId(null);
       })
       .catch(error => toast.error("No se pudieron cargar las habilidades", { description: error instanceof Error ? error.message : "Revisa el servidor." }))
       .finally(() => setLoading(false));
@@ -93,6 +94,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
     const skill = blankSkill(skills.length);
     skill.name = `Habilidad ${skills.length + 1}`;
     setSkills(current => [...current, skill]);
+    setSectionOpen(true);
     setExpandedId(skillKey(skill));
   };
 
@@ -109,6 +111,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       const drafts = result.drafts?.length ? result.drafts : [result.draft];
       const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: skills.length + index, isActive: true }));
       setSkills(current => [...current, ...imported]);
+      setSectionOpen(true);
       if (imported[0]) setExpandedId(skillKey(imported[0]));
       toast.success(result.split ? "Archivo Markdown dividido en habilidades" : "Archivo Markdown convertido", { description: result.split ? `Se crearon ${imported.length} habilidades como borrador. Revísalas y guarda para activarlas.` : `“${imported[0]?.name}” quedó como borrador. Revísala y guarda las habilidades.` });
     } catch (importError) {
@@ -141,6 +144,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       setSkills(current => [...current, result.skill]);
       setSavedSkills(current => [...current, result.skill]);
       setGallery(current => current.map(item => item.id === template.id ? { ...item, installs: item.installs + 1 } : item));
+      setSectionOpen(true);
       setExpandedId(result.skill.id ?? null);
       toast.success("Habilidad instalada", { description: `“${result.skill.name}” ya está en tu lista. Ajústala a tu negocio cuando quieras.` });
     } catch (installError) {
@@ -202,8 +206,15 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   if (!supabase) return <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar las habilidades.</div>;
 
   return <form className="wa-knowledge-form" onSubmit={save}>
-    <section className="wa-knowledge-section" aria-labelledby="agent-skills-title">
-      <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">01</span><div><h3 id="agent-skills-title">Habilidades del agente</h3><p>Piezas de comportamiento que el agente carga solo cuando son relevantes. Así no paga tokens de más en cada mensaje.</p></div></div>
+    <section className={`wa-knowledge-section wa-skills-section ${sectionOpen ? "" : "is-closed"}`} aria-labelledby="agent-skills-title">
+      <div className={`wa-knowledge-section-heading wa-skills-section-heading ${sectionOpen ? "is-open" : ""}`}>
+        <span className="wa-knowledge-step">01</span>
+        <div className="wa-skills-section-heading-text"><h3 id="agent-skills-title">Habilidades del agente</h3><p>Piezas de comportamiento que el agente carga solo cuando son relevantes. Así no paga tokens de más en cada mensaje.</p></div>
+        <button type="button" className="wa-skills-section-toggle" aria-expanded={sectionOpen} aria-controls="agent-skills-section-body" onClick={() => setSectionOpen(open => !open)}>
+          <span>{sectionOpen ? "Cerrar" : "Ver habilidades"}{hasChanges ? " · Cambios pendientes" : ""}</span>
+          <ChevronDown size={15} />
+        </button>
+      </div>
 
       {migrated && <div className="wa-knowledge-inline-note"><Sparkles size={15} /> Tus instrucciones anteriores se dividieron automáticamente en habilidades. Revísalas y ajusta nombre, disparadores o contenido.</div>}
 
@@ -213,6 +224,8 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         <span><strong>~{totalTokens.toLocaleString("es")}</strong> tokens si cargaran todas</span>
         <span>En cada respuesta pagas solo las siempre activas + las que coincidan con el mensaje.</span>
       </div>
+
+      {sectionOpen && <div id="agent-skills-section-body">
 
       <div className="wa-knowledge-products">
         {skills.map((skill, index) => {
@@ -265,6 +278,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
             <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : "Instalar en mi cuenta"}</button>
           </article>)}
         </div>}
+      </div>}
       </div>}
     </section>
 
