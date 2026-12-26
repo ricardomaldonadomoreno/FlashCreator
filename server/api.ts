@@ -456,7 +456,11 @@ function asText(value: unknown, max = 4000): string | null {
 
 function providerView(row: AgentProvider) {
   const automaticFreeChain = isAutomaticFreeChain(row);
-  return { id: row.id, provider: row.provider, label: row.label, baseUrl: row.base_url ?? "", model: automaticFreeChain ? "" : row.model ?? "", automaticFreeChain, fallbackModels: row.fallback_models ?? [], fallbackFreeOnly: row.fallback_free_only ?? true, isActive: row.is_active, hasApiKey: Boolean(row.encrypted_api_key), createdAt: row.created_at, updatedAt: row.updated_at };
+  // El modelo que se devuelve es siempre el fijado en la base, venga de
+  // una elección manual o del ping exitoso en modo automático. La página
+  // de prueba y el resto de la app usan ese modelo tal cual quedó fijado;
+  // automaticFreeChain solo describe el modo, no oculta el modelo.
+  return { id: row.id, provider: row.provider, label: row.label, baseUrl: row.base_url ?? "", model: row.model ?? "", automaticFreeChain, fallbackModels: row.fallback_models ?? [], fallbackFreeOnly: row.fallback_free_only ?? true, isActive: row.is_active, hasApiKey: Boolean(row.encrypted_api_key), createdAt: row.created_at, updatedAt: row.updated_at };
 }
 
 function productView(row: AgentProduct) {
