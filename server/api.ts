@@ -5,8 +5,8 @@ import { parseMetaSignupSession } from "./security/metaEmbeddedSignup.js";
 import { getMetaConnectionStatus } from "./security/metaConnection.js";
 import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./security/openaiCompatible.js";
 import { readPublicWebPage } from "./security/publicWebPage.js";
-import { hasAudioOutput, isAutomaticFreeChain, isFreeChatModel, isTextOnlyChatModel, isToolOnlyModel, openRouterTextChatModelsUrl, resolveOpenRouterChain, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
-import { isModelLimitError, modelHopDelayMs, shouldTryNextModelMode } from "./security/openrouterFallback.js";
+import { isAutomaticFreeChain, isFreeChatModel, isTextOnlyChatModel, openRouterTextChatModelsUrl, resolveOpenRouterChain, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
+import { shouldTryNextModelMode } from "./security/openrouterFallback.js";
 import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
 import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./security/agentSkillTemplates.js";
 
@@ -169,9 +169,17 @@ function sleepMs(ms: number): Promise<void> {
 
 // ponytail: techo por intento de modelo. Sin este corte, un modelo colgado se come toda la función y la cadena nunca avanza al siguiente. Subir solo si un modelo legítimo tarda más en responder.
 const OPENROUTER_MODEL_TIMEOUT_MS = 20_000;
+// ponytail: techo del presupuesto total de la cadena dentro de una invocación.
+// La función serverless corta a los 60 s (vercel.json maxDuration): sin este
+// corte, una cadena larga de modelos lentos se muere a mitad de camino y el
+// cliente solo ve un error genérico, sin llegar nunca al modelo que sí
+// responde. Al llegar al techo se corta con el error ya acumulado y la
+// próxima llamada vuelve a pedir el catálogo fresco. Subir solo si se sube
+// también maxDuration en vercel.json.
+const OPENROUTER_CHAIN_BUDGET_MS = 45_000;
 
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false) {
-  // ponytail: una sola pasada espaciada (ver modelHopDelayMs). Repetir la lista en ráfaga quemaba la cuota por minuto de la cuenta y ningún modelo alcanzaba a responder; la próxima llamada vuelve a pedir la lista fresca.
+  // ponytail: una sola pasada, sin esperas entre modelos. Repetir la lista en ráfaga quemaba la cuota por minuto de la cuenta y ningún modelo alcanzaba a responder; la próxima llamada vuelve a pedir la lista fresca.
   const maxPasses = 1;
   let lastAttempt: any = null;
   for (let pass = 1; pass <= maxPasses; pass++) {
@@ -213,6 +221,7 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
   let lastModel = candidates[0] ?? preferredModel;
   const rateLimitedModelIds = new Set<string>();
   let accountBlocked = false;
+  const chainStartedAt = Date.now();
   for (let index = 0; index < candidates.length; index++) {
     const model = candidates[index];
     if (automaticFreeChain) console.info(`[openrouter:auto] probando ${index + 1}/${candidates.length}: ${model}`);
@@ -251,7 +260,6 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     if (response.status === 400 && detail.includes("modalit")) {
       invalidateOpenRouterCatalog();
       if (index < candidates.length - 1) continue;
-      result.error.message = `El modelo activo (${model}) no es apto para este chat de texto por su modalidad de salida. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
       return { response, result, model, usedFallback: index > 0 };
     }
     if (response.ok) {
@@ -268,12 +276,13 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     // llamada consulte el catálogo fresco de OpenRouter. Solo se llama
     // a otro modelo gratuito cuando el que se estaba probando falla.
     invalidateOpenRouterCatalog();
-    // ponytail: tras un fallo en automático se espera antes del siguiente modelo (mínimo 3 s, o lo que pida Retry-After/X-RateLimit-Reset): disparar la lista seguida quema el límite por minuto de la cuenta gratuita y todos vuelven 429 aunque el modelo funcione.
-    if (index < candidates.length - 1) {
-      let delayMs = modelHopDelayMs(response.status, response.headers.get("retry-after"), automaticFreeChain);
-      const resetAt = Number(response.headers.get("x-ratelimit-reset"));
-      if (Number.isFinite(resetAt) && resetAt > 0) delayMs = Math.max(delayMs, Math.min(resetAt - Date.now(), 15_000));
-      if (delayMs > 0) await sleepMs(delayMs);
+    // ponytail: sin espera entre modelos. Esperar 3 s tras cada fallo
+    // (Retry-After o X-RateLimit-Reset) quemaba el presupuesto de 60 s de la
+    // función: la cadena se moría antes de llegar al modelo que sí responde.
+    // La cuota por minuto se respeta sola: cada modelo se prueba una vez.
+    if (index < candidates.length - 1 && Date.now() - chainStartedAt >= OPENROUTER_CHAIN_BUDGET_MS) {
+      if (automaticFreeChain) console.info(`[openrouter:auto] presupuesto de cadena agotado tras ${index + 1}/${candidates.length} modelos; se corta aquí`);
+      break;
     }
   }
   const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
@@ -293,7 +302,7 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     ? ` OpenRouter agotó tu cuota diaria de modelos gratuitos (${rateLimitedModels} modelos probados, todos con límite alcanzado): ese límite es por cuenta, no por modelo, así que cambiar de modelo no lo resuelve. Se reinicia a las 00:00 UTC. Para tener 1.000 solicitudes gratuitas al día, compra al menos 10 créditos una sola vez en openrouter.ai (tus créditos no se gastan en modelos gratuitos).`
     : "";
   const triedHint = automaticFreeChain && candidates.length > 0
-    ? ` Se probaron ${candidates.length} modelos gratuitos frescos de OpenRouter; último: ${lastModel}. Cadena fresca recibida (${candidates.length}): ${candidates.join(", ")}.`
+    ? ` Se probaron ${candidates.indexOf(lastModel) + 1} de ${candidates.length} modelos gratuitos frescos de OpenRouter; último: ${lastModel}.`
     : "";
   lastResult = {
     ...(lastResult && typeof lastResult === "object" ? lastResult : {}),
@@ -641,18 +650,12 @@ export function registerApiRoutes(app: Express) {
     if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "fallbackModels")) patch.fallback_models = [];
     // Modo automático (OpenRouter + toggle tildado): no hay selección
     // manual que validar ni lista guardada que arrastrar. El campo model
-    // guarda el último modelo gratuito que respondió bien (lo respalda
-    // el backend tras cada éxito y la UI no lo muestra como modelo fijo);
-    // al tildar el toggle se limpia cualquier modelo elegido a mano para
-    // que la cadena automática arranque desde la primera opción gratuita
-    // fresca que mande OpenRouter, sin arrastrar la elección manual.
+    // guarda solo el último gratuito que respondió (registro tras éxito);
+    // al tildar el toggle se limpia cualquier modelo elegido a mano.
     // El toggle puede venir en este mismo PATCH o ya estar guardado así.
     const wantsAutomatic = existing.provider === "openrouter" && (hasFallbackFreeOnly ? req.body.fallbackFreeOnly === true : existing.fallback_free_only !== false);
     if (wantsAutomatic) {
       patch.fallback_models = [];
-      // Solo al pasar de manual a automático se limpia el modelo a mano.
-      // Si ya estaba en automático, el model guardado es el último
-      // gratuito que funcionó y debe conservarse como punto de partida.
       if (existing.fallback_free_only === false) patch.model = null;
     } else if (existing.provider === "openrouter" && model) {
       try {
@@ -693,7 +696,8 @@ export function registerApiRoutes(app: Express) {
       // Test de UN solo modelo por petición: el front manda el candidato
       // (en automático, el siguiente gratuito fresco; en manual, el fijo).
       // Nunca se prueba una lista aquí: un fallo = una respuesta, y el
-      // front decide el siguiente tras registrarlo en Supabase.
+      // front decide el siguiente. El candidato NO se guarda antes de
+      // probarlo; solo el que responde queda registrado, tras el éxito.
       const automatic = isAutomaticFreeChain(provider);
       let modelToTest = provider.model ?? "";
       if (automatic) {
@@ -703,11 +707,10 @@ export function registerApiRoutes(app: Express) {
         if (requested && freeModels.includes(requested)) modelToTest = requested;
         else if (freeModels.length > 0) modelToTest = freeModels[0];
         if (!modelToTest) return jsonError(res, 502, "No hay modelos gratuitos disponibles en la lista fresca de OpenRouter.");
-        // Indexado temporal: el candidato queda registrado en Supabase
-        // ANTES de probarlo; si falla, el front registra el siguiente.
-        const { error: saveError } = await auth.db.from("agent_providers").update({ model: modelToTest }).eq("owner_id", auth.id).eq("is_active", true);
-        if (saveError) return jsonError(res, 500, "No se pudo registrar el modelo de prueba en Supabase.");
-        provider.model = modelToTest;
+        // ponytail: el test NO escribe provider.model antes de probar. Esa
+        // escritura era el punto de arranque persistido que envenenaba la
+        // cadena: cada mensaje empezaba por un modelo que ya había fallado.
+        // El único guardado queda tras el éxito, en rememberWorkingFreeModel.
       }
       const { response, result, model: modelUsed } = await requestProvider(provider.provider, apiKey, {
         temperature: 0,

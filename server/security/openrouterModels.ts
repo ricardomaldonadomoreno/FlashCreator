@@ -35,11 +35,8 @@ export function hasAudioOutput(model: any): boolean {
   return Array.isArray(outputs) && outputs.includes("audio");
 }
 
-/**
- * Modelos que solo aceptan herramientas y no conversación normal.
- * Se detectan por sus parámetros soportados, sin fijar IDs concretos,
- * porque el catálogo gratuito rota a diario.
- */
+// ponytail: helper conservado solo para sus tests; la cadena automática ya
+// no lo usa para vetar modelos (el salto en vivo descarta al que no sirve).
 export function isToolOnlyModel(model: any): boolean {
   const params = Array.isArray(model?.supported_parameters) ? model.supported_parameters : [];
   return params.length > 0 && params.every((param: string) => param === "tools" || param === "tool_choice");
@@ -51,11 +48,6 @@ export function isToolOnlyModel(model: any): boolean {
  * solo filtra gratuitos con salida de texto y, si uno falla, salta al
  * siguiente de la lista tal como llegó, sin cortar la lista en ningún
  * número: el tamaño de la cadena lo define OpenRouter, no esta app.
- * OpenRouter rota el catálogo por día, usuario y región, así que el orden
- * lo pone el proveedor, no esta app. No se excluye ningún modelo por
- * metadatos de herramientas: que un modelo solo liste `tools` entre sus
- * parámetros soportados no significa que no genere texto (su salida
- * declarada manda). Si no responde chat, el salto en vivo lo descarta.
  */
 export function selectDynamicFreeChatModels(models: any[], exclude: string[] = []): string[] {
   const excluded = new Set(exclude.filter(Boolean));
@@ -68,16 +60,11 @@ export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [
  * Modo automático de OpenRouter: activo cuando el proveedor es OpenRouter
  * y la opción «Cadena automática de modelos gratuitos» está tildada
  * (fallback_free_only !== false). En este modo no hay modelo principal
- * elegido a mano: el único filtro válido es ese toggle. El backend
- * consulta el catálogo vigente de OpenRouter en cada llamada, filtra
- * solo gratuitos en el orden exacto recibido. El campo `provider.model`
- * guarda, de forma interna, el último gratuito que respondió bien en
- * modo automático (lo respalda el backend tras cada éxito): es el
- * modelo operativo de esta cuenta. La próxima llamada arranca desde
- * ahí si sigue en el catálogo fresco; si no hay ninguno respaldado, o
- * ya no está en la lista, arranca desde la primera opción gratuita
- * fresca. Solo se salta a otro modelo cuando el operativo falla, y el
- * siguiente que responda pasa a ser el nuevo operativo guardado.
+ * elegido a mano ni punto de arranque guardado: cada llamada pide el
+ * catálogo vigente, filtra solo gratuitos aptos para chat y prueba desde
+ * el primero de esa lista fresca; si falla, salta al siguiente. El campo
+ * `provider.model` no manda en automático: lo único que se guarda de la
+ * cadena es el último modelo que respondió, solo como registro.
  */
 export function isAutomaticFreeChain(provider: any): boolean {
   return provider?.provider === "openrouter" && provider?.fallback_free_only !== false;
@@ -86,24 +73,20 @@ export function isAutomaticFreeChain(provider: any): boolean {
 /**
  * Resuelve el modelo inicial y la cadena de respaldo de una llamada.
  *
+ * - Automático (OpenRouter con el toggle tildado): la cadena es la lista
+ *   de gratuitos de texto tal como la manda OpenRouter, en su orden
+ *   exacto, arrancando siempre desde el primero de la lista fresca. El
+ *   `provider.model` guardado se ignora por completo en este modo: nada
+ *   de arrancar desde un modelo persistido, porque si ese modelo está
+ *   caído o sin cuota, la llamada quemaría su presupuesto probándolo
+ *   primero en cada mensaje. Si el catálogo no responde o no hay
+ *   gratuitos, la cadena queda vacía: no se inventa ningún modelo fijo.
  * - Manual (OpenRouter con el toggle apagado): el modelo que eligió el
  *   usuario va primero; detrás va el resto del catálogo fresco de
  *   OpenRouter (todos los modelos de texto que OpenRouter envíe en ese
  *   momento, gratuitos y de pago mezclados en su orden exacto), sin
  *   guardar esa lista en la base. Si el elegido falla, la llamada salta
  *   sola al siguiente de esa lista fresca.
- * - Automático (OpenRouter con el toggle tildado): la cadena es la lista
- *   de modelos gratuitos de texto tal como la manda OpenRouter, en su
- *   orden exacto, sin que el usuario elija ninguno. Si hay un modelo
- *   operativo respaldado por el backend (el último gratuito automático
- *   que respondió bien) y sigue en esa lista fresca, la llamada arranca
- *   desde ahí sin volver a probar los anteriores; el resto de la lista
- *   fresca queda detrás en orden, sin duplicarlo ni recortar a nadie.
- *   Si no hay operativo respaldado, o ya no está en el catálogo, arranca
- *   desde la primera opción gratuita fresca. Solo hay salto de modelo
- *   cuando el que se está probando falla. Si el catálogo no responde o
- *   no hay gratuitos, no se inventa ningún modelo fijo: la cadena queda
- *   vacía.
  * - Otros proveedores: comportamiento legacy (modelo guardado y sus
  *   respaldos guardados), sin catálogo de OpenRouter.
  */
@@ -113,15 +96,7 @@ export function resolveOpenRouterChain(provider: any, catalog: any[] | null): { 
     if (!Array.isArray(catalog)) return { model: "", fallbackModels: [] };
     const dynamic = selectDynamicFreeChatModels(catalog, []);
     if (dynamic.length === 0) return { model: "", fallbackModels: [] };
-    // El operativo guardado (último gratuito automático que respondió
-    // bien) va primero si sigue en la lista fresca; detrás queda el
-    // resto en el orden exacto de OpenRouter, sin duplicarlo. Si no hay
-    // operativo respaldado, o ya salió del catálogo, se arranca desde la
-    // primera opción gratuita fresca. Nada se descarta: si el operativo
-    // falla, la misma llamada sigue con los siguientes de la lista.
-    const startIndex = preferred ? dynamic.indexOf(preferred) : -1;
-    if (startIndex < 0) return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
-    return { model: preferred, fallbackModels: [...dynamic.slice(startIndex + 1), ...dynamic.slice(0, startIndex)] };
+    return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
   }
   if (provider?.provider !== "openrouter") {
     const saved = Array.isArray(provider?.fallback_models) ? provider.fallback_models.filter((item: any) => typeof item === "string" && item.trim()) : [];

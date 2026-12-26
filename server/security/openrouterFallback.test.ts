@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isModelLimitError, modelHopDelayMs, shouldTryNextModel, shouldTryNextModelMode } from "./openrouterFallback.js";
+import { isModelLimitError, shouldTryNextModel, shouldTryNextModelMode } from "./openrouterFallback.js";
 
 describe("OpenRouter automatic model fallback", () => {
   it("falls back for model rate limits and free-model quotas", () => {
@@ -76,15 +76,4 @@ describe("OpenRouter automatic model fallback", () => {
     expect(shouldTryNextModelMode(429, { error: { message: "Account quota limit exceeded" } }, true)).toBe(false);
   });
 
-  it("spaces the hop to the next free model after any failure in automatic mode", () => {
-    // Sin Retry-After: 3 s mínimo (cuenta gratuita: 20 solicitudes/min).
-    expect(modelHopDelayMs(429, null, true)).toBe(3000);
-    // Con Retry-After: se respeta, con techo de 15 s.
-    expect(modelHopDelayMs(429, "3", true)).toBe(3000);
-    expect(modelHopDelayMs(429, "120", true)).toBe(15000);
-    // Cualquier fallo en automático espera; en manual nunca se espera.
-    expect(modelHopDelayMs(500, "3", true)).toBe(3000);
-    expect(modelHopDelayMs(400, null, true)).toBe(3000);
-    expect(modelHopDelayMs(429, "3", false)).toBe(0);
-  });
 });

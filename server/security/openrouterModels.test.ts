@@ -128,23 +128,18 @@ describe("OpenRouter text chat model filtering", () => {
     expect(isAutomaticFreeChain({ provider: "openai", fallback_free_only: true })).toBe(false);
   });
 
-  it("automatic mode starts from the backed-up working model when it is still in the fresh list, and only hops on failure", () => {
+  it("automatic mode always starts from the first fresh free model and ignores any saved model", () => {
     const catalog = [chat("vendor/free-1"), chat("vendor/free-2"), chat("vendor/free-3"), chat("vendor/free-4")];
-    // Sin operativo respaldado todavía: arranca desde la primera opción
-    // gratuita fresca que manda OpenRouter, sin modelo fijo a la vista.
-    expect(resolveOpenRouterChain({ provider: "openrouter", model: "", fallback_models: [], fallback_free_only: true }, catalog))
-      .toEqual({ model: "vendor/free-1", fallbackModels: ["vendor/free-2", "vendor/free-3", "vendor/free-4"] });
-    // Con operativo respaldado por el backend (free-3 respondió bien y
-    // quedó guardado en Supabase): la próxima llamada arranca desde ahí
-    // sin volver a probar los anteriores; el resto de la lista fresca
-    // queda detrás en orden, sin duplicarlo ni recortar a nadie. Solo
-    // hay salto a otro modelo si ese operativo falla en vivo.
-    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-3", fallback_models: [], fallback_free_only: true }, catalog))
-      .toEqual({ model: "vendor/free-3", fallbackModels: ["vendor/free-4", "vendor/free-1", "vendor/free-2"] });
-    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-1", fallback_models: [], fallback_free_only: true }, catalog))
-      .toEqual({ model: "vendor/free-1", fallbackModels: ["vendor/free-2", "vendor/free-3", "vendor/free-4"] });
-    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-4", fallback_models: [], fallback_free_only: true }, catalog))
-      .toEqual({ model: "vendor/free-4", fallbackModels: ["vendor/free-1", "vendor/free-2", "vendor/free-3"] });
+    const fresh = { model: "vendor/free-1", fallbackModels: ["vendor/free-2", "vendor/free-3", "vendor/free-4"] };
+    // Sin nada guardado: arranca desde la primera opción gratuita fresca.
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "", fallback_models: [], fallback_free_only: true }, catalog)).toEqual(fresh);
+    // Con un modelo guardado (el último que respondió, o un resto manual):
+    // en automático NO manda. La cadena siempre arranca desde la primera
+    // opción fresca de OpenRouter, porque arrancar desde lo persistido
+    // quemaba el presupuesto probando primero un modelo ya caído.
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-3", fallback_models: [], fallback_free_only: true }, catalog)).toEqual(fresh);
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/free-4", fallback_models: [], fallback_free_only: true }, catalog)).toEqual(fresh);
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/gone", fallback_models: [], fallback_free_only: true }, catalog)).toEqual(fresh);
   });
 
   it("manual OpenRouter mode puts the chosen model first and the fresh catalog behind it, in OpenRouter order", () => {
