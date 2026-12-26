@@ -74,23 +74,40 @@ export function isAutomaticFreeChain(provider: any): boolean {
 /**
  * Resuelve el modelo inicial y la cadena de respaldo de una llamada.
  *
- * - Legacy (toggle apagado o proveedor distinto de OpenRouter): se usa el
- *   modelo guardado y sus respaldos guardados, como siempre.
+ * - Manual (OpenRouter con el toggle apagado): el modelo que eligió el
+ *   usuario va primero; detrás va el resto del catálogo fresco de
+ *   OpenRouter (todos los modelos de texto que OpenRouter envíe en ese
+ *   momento, gratuitos y de pago mezclados en su orden exacto), sin
+ *   guardar esa lista en la base. Si el elegido falla, la llamada salta
+ *   sola al siguiente de esa lista fresca.
  * - Automático (OpenRouter con el toggle tildado): se ignora por completo
  *   cualquier modelo guardado (p. ej. un valor viejo fijado en la base).
  *   La cadena es la lista de modelos gratuitos aptos para chat tal como
  *   la manda OpenRouter, en su orden exacto, y la llamada arranca desde
  *   el primer elemento de esa lista. Si el catálogo no responde o no hay
  *   gratuitos, no se inventa ningún modelo fijo: la cadena queda vacía.
+ * - Otros proveedores: comportamiento legacy (modelo guardado y sus
+ *   respaldos guardados), sin catálogo de OpenRouter.
  */
 export function resolveOpenRouterChain(provider: any, catalog: any[] | null): { model: string; fallbackModels: string[] } {
-  const preferred = typeof provider?.model === "string" ? provider.model : "";
-  if (!isAutomaticFreeChain(provider)) {
+  const preferred = typeof provider?.model === "string" ? provider.model.trim() : "";
+  if (isAutomaticFreeChain(provider)) {
+    if (!Array.isArray(catalog)) return { model: "", fallbackModels: [] };
+    const dynamic = selectDynamicFreeChatModels(catalog, []);
+    if (dynamic.length === 0) return { model: "", fallbackModels: [] };
+    return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
+  }
+  if (provider?.provider !== "openrouter") {
     const saved = Array.isArray(provider?.fallback_models) ? provider.fallback_models.filter((item: any) => typeof item === "string" && item.trim()) : [];
     return { model: preferred, fallbackModels: saved };
   }
-  if (!Array.isArray(catalog)) return { model: "", fallbackModels: [] };
-  const dynamic = selectDynamicFreeChatModels(catalog, []);
-  if (dynamic.length === 0) return { model: "", fallbackModels: [] };
-  return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
+  // Manual de OpenRouter: elegido primero, resto del catálogo fresco detrás.
+  // No se usa ninguna lista guardada en la base: la cadena se arma en cada
+  // llamada desde lo que OpenRouter envíe en ese momento, en su orden.
+  if (!preferred) return { model: "", fallbackModels: [] };
+  if (!Array.isArray(catalog)) return { model: preferred, fallbackModels: [] };
+  const rest = catalog
+    .filter((model: any) => typeof model?.id === "string" && model.id !== preferred && isTextOnlyChatModel(model) && !isToolOnlyModel(model))
+    .map((model: any) => model.id as string);
+  return { model: preferred, fallbackModels: [...new Set(rest)] };
 }

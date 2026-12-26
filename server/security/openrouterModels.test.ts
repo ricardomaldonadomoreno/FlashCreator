@@ -126,8 +126,30 @@ describe("OpenRouter text chat model filtering", () => {
     expect(isAutomaticFreeChain({ provider: "openai", fallback_free_only: true })).toBe(false);
   });
 
+  it("manual OpenRouter mode puts the chosen model first and the fresh catalog behind it, in OpenRouter order", () => {
+    const catalog = [
+      chat("vendor/paid-a", { pricing: { prompt: "1", completion: "1" } }),
+      chat("vendor/free-b"),
+      chat("vendor/chosen", { pricing: { prompt: "1", completion: "1" } }),
+      chat("vendor/image-only", { architecture: { output_modalities: ["image"] } }),
+      chat("vendor/tool-only", { supported_parameters: ["tools", "tool_choice"] }),
+      chat("vendor/paid-c", { pricing: { prompt: "2", completion: "2" } }),
+    ];
+    // El elegido va primero aunque en el catálogo venga tercero; detrás
+    // queda el resto tal como lo manda OpenRouter (pagos y gratuitos
+    // mezclados), sin el elegido duplicado, sin no-texto y sin tool-only.
+    // La lista guardada en la base se ignora: nada viejo persiste.
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/chosen", fallback_models: ["vendor/old-backup"], fallback_free_only: false }, catalog))
+      .toEqual({ model: "vendor/chosen", fallbackModels: ["vendor/paid-a", "vendor/free-b", "vendor/paid-c"] });
+    // Si el catálogo fresco no responde, queda solo el elegido (sin inventar respaldos).
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/chosen", fallback_models: ["vendor/old-backup"], fallback_free_only: false }, null))
+      .toEqual({ model: "vendor/chosen", fallbackModels: [] });
+    expect(resolveOpenRouterChain({ provider: "openrouter", model: "", fallback_models: [], fallback_free_only: false }, catalog))
+      .toEqual({ model: "", fallbackModels: [] });
+  });
+
   it("legacy mode keeps the saved model and saved fallbacks for non-automatic providers", () => {
-    expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/chosen", fallback_models: ["vendor/backup"], fallback_free_only: false }, [])).toEqual({ model: "vendor/chosen", fallbackModels: ["vendor/backup"] });
+    expect(resolveOpenRouterChain({ provider: "openai", model: "gpt-x", fallback_models: ["gpt-backup"], fallback_free_only: true }, [])).toEqual({ model: "gpt-x", fallbackModels: ["gpt-backup"] });
     expect(resolveOpenRouterChain({ provider: "openai", model: "gpt-x", fallback_models: [], fallback_free_only: true }, [])).toEqual({ model: "gpt-x", fallbackModels: [] });
   });
 });

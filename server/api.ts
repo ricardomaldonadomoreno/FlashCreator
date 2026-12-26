@@ -116,11 +116,16 @@ function invalidateOpenRouterCatalog() {
  * el orden exacto en que OpenRouter manda los gratuitos y arranca desde
  * el primero de esa lista; si uno falla, se salta al siguiente. El modelo
  * guardado en la base se ignora por completo en este modo y nunca se
- * prueba un modelo de pago. Solo cuando el toggle está apagado se usa el
- * comportamiento legacy (modelo guardado + respaldos guardados).
+ * prueba un modelo de pago. Con el toggle apagado (manual), el modelo
+ * elegido va primero y el resto del catálogo fresco de OpenRouter va
+ * detrás como respaldo automático, en el orden de OpenRouter.
  */
 async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ model: string; fallbackModels: string[] }> {
-  if (!isAutomaticFreeChain(provider)) return resolveOpenRouterChain(provider, null);
+  // OpenRouter siempre se resuelve contra el catálogo fresco de esta
+  // llamada: automático filtra solo gratuitos; manual pone el modelo
+  // elegido primero y el resto del catálogo detrás. Sin caché entre
+  // llamadas y sin listas guardadas en la base.
+  if (provider?.provider !== "openrouter") return resolveOpenRouterChain(provider, null);
   const catalog = await fetchOpenRouterCatalog(apiKey);
   return resolveOpenRouterChain(provider, catalog);
 }
