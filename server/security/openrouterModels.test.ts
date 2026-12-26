@@ -76,7 +76,11 @@ describe("OpenRouter text chat model filtering", () => {
     const chain = selectDynamicFreeChatModels(catalog, []);
     expect(chain).not.toContain("vendor/paid");
     expect(chain).not.toContain("vendor/per-request");
-    expect(chain).not.toContain("vendor/tool-only");
+    // Sin exclusión por metadatos de herramientas: un gratuito «toolcall»
+    // que responde chat normal entra en la cadena fresca tal como lo manda
+    // OpenRouter. Si no sirviera para chat, el salto automático lo descarta
+    // en vivo; la app no lo veta de antemano.
+    expect(chain).toContain("vendor/tool-only");
     expect(chain).not.toContain("vendor/image-only");
     expect(chain).toContain("vendor/free-a");
     expect(chain).toContain("vendor/free-b");
@@ -85,6 +89,7 @@ describe("OpenRouter text chat model filtering", () => {
     // que OpenRouter manda el catálogo (free-b llegó antes que free-a en
     // esta prueba, aunque free-a tenga más contexto). Ningún modelo va
     // primero o último por decisión nuestra.
+    expect(chain.indexOf("vendor/tool-only")).toBeLessThan(chain.indexOf("vendor/free-b"));
     expect(chain.indexOf("vendor/free-b")).toBeLessThan(chain.indexOf("vendor/free-a"));
     expect(chain.indexOf("vendor/free-a")).toBeLessThan(chain.indexOf("vendor/multi-free"));
 
@@ -99,7 +104,7 @@ describe("OpenRouter text chat model filtering", () => {
     expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"])).not.toContain("vendor/free-a");
     // Sin tope fijado por la app: la cadena incluye TODOS los gratuitos
     // aptos que manda OpenRouter; el tamaño lo define el proveedor.
-    expect(chain).toHaveLength(3);
+    expect(chain).toHaveLength(4);
     const bigCatalog = Array.from({ length: 40 }, (_item, index) => chat(`vendor/free-${index}`));
     expect(selectDynamicFreeChatModels(bigCatalog, [])).toHaveLength(40);
   });
@@ -148,10 +153,11 @@ describe("OpenRouter text chat model filtering", () => {
     ];
     // El elegido va primero aunque en el catálogo venga tercero; detrás
     // queda el resto tal como lo manda OpenRouter (pagos y gratuitos
-    // mezclados), sin el elegido duplicado, sin no-texto y sin tool-only.
+    // mezclados), sin el elegido duplicado y sin no-texto. Los «toolcall»
+    // tampoco se vetan: entran como respaldo fresco.
     // La lista guardada en la base se ignora: nada viejo persiste.
     expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/chosen", fallback_models: ["vendor/old-backup"], fallback_free_only: false }, catalog))
-      .toEqual({ model: "vendor/chosen", fallbackModels: ["vendor/paid-a", "vendor/free-b", "vendor/paid-c"] });
+      .toEqual({ model: "vendor/chosen", fallbackModels: ["vendor/paid-a", "vendor/free-b", "vendor/tool-only", "vendor/paid-c"] });
     // Si el catálogo fresco no responde, queda solo el elegido (sin inventar respaldos).
     expect(resolveOpenRouterChain({ provider: "openrouter", model: "vendor/chosen", fallback_models: ["vendor/old-backup"], fallback_free_only: false }, null))
       .toEqual({ model: "vendor/chosen", fallbackModels: [] });

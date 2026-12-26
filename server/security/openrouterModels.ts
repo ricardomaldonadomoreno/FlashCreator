@@ -46,18 +46,21 @@ export function isToolOnlyModel(model: any): boolean {
 }
 
 /**
- * Modelos gratuitos aptos para chat, EN EL ORDEN EXACTO en que los manda
+ * Modelos gratuitos de texto, EN EL ORDEN EXACTO en que los manda
  * OpenRouter. Sin puntajes, sin primero/último para ningún modelo: la app
- * solo filtra gratuitos de chat y, si uno falla, salta al siguiente de la
- * lista tal como llegó, sin cortar la lista en ningún número: el tamaño
- * de la cadena lo define OpenRouter, no esta app. OpenRouter rota el
- * catálogo por día, usuario y región, así que el orden lo pone el
- * proveedor, no esta app.
+ * solo filtra gratuitos con salida de texto y, si uno falla, salta al
+ * siguiente de la lista tal como llegó, sin cortar la lista en ningún
+ * número: el tamaño de la cadena lo define OpenRouter, no esta app.
+ * OpenRouter rota el catálogo por día, usuario y región, así que el orden
+ * lo pone el proveedor, no esta app. No se excluye ningún modelo por
+ * metadatos de herramientas: hay gratuitos «toolcall» que responden chat
+ * normal y funcionan en manual; si uno no sirviera para chat, el salto
+ * automático lo descarta en vivo y respalda el siguiente que sí funcione.
  */
 export function selectDynamicFreeChatModels(models: any[], exclude: string[] = []): string[] {
   const excluded = new Set(exclude.filter(Boolean));
   return (Array.isArray(models) ? models : [])
-    .filter(model => isFreeChatModel(model) && !isToolOnlyModel(model) && typeof model.id === "string" && !excluded.has(model.id))
+    .filter(model => isFreeChatModel(model) && typeof model.id === "string" && !excluded.has(model.id))
     .map(model => model.id);
 }
 
@@ -118,7 +121,7 @@ export function resolveOpenRouterChain(provider: any, catalog: any[] | null): { 
   if (!preferred) return { model: "", fallbackModels: [] };
   if (!Array.isArray(catalog)) return { model: preferred, fallbackModels: [] };
   const rest = catalog
-    .filter((model: any) => typeof model?.id === "string" && model.id !== preferred && isTextOnlyChatModel(model) && !isToolOnlyModel(model))
+    .filter((model: any) => typeof model?.id === "string" && model.id !== preferred && isTextOnlyChatModel(model))
     .map((model: any) => model.id as string);
   return { model: preferred, fallbackModels: [...new Set(rest)] };
 }

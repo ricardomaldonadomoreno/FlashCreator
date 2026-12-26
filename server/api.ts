@@ -586,17 +586,18 @@ export function registerApiRoutes(app: Express) {
     // manual que validar ni lista guardada que arrastrar. El campo model
     // guarda el último modelo gratuito que respondió bien (lo respalda
     // el backend tras cada éxito y la UI no lo muestra como modelo fijo);
-    // al activar el toggle se limpia ese respaldo para empezar de cero.
+    // si ya hay un modelo guardado que funcionó (en manual o en un éxito
+    // automático anterior), se conserva como punto de partida: la cadena
+    // arranca desde ahí si sigue en el catálogo fresco de OpenRouter.
     // El toggle puede venir en este mismo PATCH o ya estar guardado así.
     const wantsAutomatic = existing.provider === "openrouter" && (hasFallbackFreeOnly ? req.body.fallbackFreeOnly === true : existing.fallback_free_only !== false);
     if (wantsAutomatic) {
       patch.fallback_models = [];
-      if (hasFallbackFreeOnly) patch.model = "";
     } else if (existing.provider === "openrouter" && model) {
       try {
         const { response, result, models } = await fetchOpenRouterTextChatModels(decryptSecret(existing.encrypted_api_key));
         if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
-        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo compatible con respuestas de texto y Chat Completions.");
+        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo compatible con respuestas de texto y chat completions.");
       } catch { return jsonError(res, 502, "No se pudo comprobar que el modelo de OpenRouter admita respuestas de texto."); }
     }
     if (label) patch.label = label;
