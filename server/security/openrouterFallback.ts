@@ -13,6 +13,19 @@ export function isModelLimitError(status: number, result: any): boolean {
 }
 
 export function shouldTryNextModel(status: number, result: any): boolean {
+  return shouldTryNextModelMode(status, result, false);
+}
+
+/**
+ * En la cadena automática de gratuitos manda OpenRouter: si un modelo
+ * responde cualquier error propio (cuota, proveedor caído, modalidad,
+ * parámetros que no acepta, respuesta vacía del proveedor, etc.) se
+ * salta al siguiente de la lista fresca. Solo cortan los errores que
+ * afectarían a todos los modelos por igual: API key inválida,
+ * autenticación y bloqueos de cuenta/créditos. En modo manual se
+ * mantiene la clasificación estricta anterior.
+ */
+export function shouldTryNextModelMode(status: number, result: any, automaticFreeChain: boolean): boolean {
   if (isModelLimitError(status, result)) return true;
   if (status === 402) {
     // 402 por presupuesto de tokens contra los créditos de la cuenta
@@ -32,6 +45,7 @@ export function shouldTryNextModel(status: number, result: any): boolean {
     const error = result?.error ?? {};
     const metadata = error?.metadata ?? {};
     const detail = [error?.message, metadata?.raw, metadata?.provider_message, metadata?.error].filter(value => typeof value === "string").join(" ").toLowerCase();
+    if (automaticFreeChain && !/invalid api key|invalid.{0,20}key|unauthorized|authentication|insufficient credits|billing/.test(detail)) return true;
     return detail.includes("no endpoints found") || detail.includes("no available") || detail.includes("not available") || detail.includes("provider routing") || detail.includes("can handle the requested parameters");
   }
   if (status === 429) {
@@ -49,9 +63,20 @@ export function shouldTryNextModel(status: number, result: any): boolean {
     const error = result?.error ?? {};
     const metadata = error?.metadata ?? {};
     const detail = [error?.message, metadata?.raw, metadata?.provider_message, metadata?.error].filter(value => typeof value === "string").join(" ").toLowerCase();
-    if (!detail) return false;
+    if (!detail) return automaticFreeChain;
     if (/invalid api key|invalid.{0,20}key|unauthorized|authentication|insufficient credits|billing|payment required/.test(detail)) return false;
+    // Cadena automática: cualquier otro 400 es de este modelo concreto
+    // (parámetros, modalidad, proveedor que lo rechaza, etc.), así que se
+    // salta al siguiente gratuito en vez de cortar en el primero.
+    if (automaticFreeChain) return true;
     return /toolcall|tools?\b|modalit|not supported|unsupported|does not support|only respond|requires a non-empty|no endpoints|not available|context length|maximum context|too many tokens|invalid.{0,30}(?:parameter|model)|model.{0,30}(?:not found|invalid|unavailable)/.test(detail);
+  }
+  if (automaticFreeChain && status >= 400 && status < 500) {
+    const error = result?.error ?? {};
+    const metadata = error?.metadata ?? {};
+    const detail = [error?.message, metadata?.raw, metadata?.provider_message, metadata?.error].filter(value => typeof value === "string").join(" ").toLowerCase();
+    if (/invalid api key|invalid.{0,20}key|unauthorized|authentication|insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing/.test(detail)) return false;
+    return true;
   }
   return false;
 }

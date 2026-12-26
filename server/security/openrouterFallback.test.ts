@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isModelLimitError, shouldTryNextModel } from "./openrouterFallback.js";
+import { isModelLimitError, shouldTryNextModel, shouldTryNextModelMode } from "./openrouterFallback.js";
 
 describe("OpenRouter automatic model fallback", () => {
   it("falls back for model rate limits and free-model quotas", () => {
@@ -57,5 +57,22 @@ describe("OpenRouter automatic model fallback", () => {
     // la ventana completa (256000 tokens) contra el saldo disponible.
     const routerError = { error: { message: "This request requires more credits, or fewer max_tokens. You requested up to 256000 tokens, but can only afford 5002. To increase, visit https://openrouter.ai/settings/credits and upgrade to a paid account" } };
     expect(shouldTryNextModel(402, routerError)).toBe(true);
+  });
+
+  it("in automatic free chain mode advances on any model-owned error, but manual mode keeps the strict classification", () => {
+    // 400 genérico de un modelo concreto: en automático se salta al
+    // siguiente gratuito fresco; en manual se mantiene el corte estricto.
+    expect(shouldTryNextModelMode(400, { error: { message: "Provider returned error" } }, true)).toBe(true);
+    expect(shouldTryNextModelMode(400, { error: { message: "Provider returned error" } }, false)).toBe(false);
+    expect(shouldTryNextModelMode(400, { error: {} }, true)).toBe(true);
+    expect(shouldTryNextModelMode(400, { error: {} }, false)).toBe(false);
+    expect(shouldTryNextModelMode(404, { error: { message: "Model unavailable right now" } }, true)).toBe(true);
+    expect(shouldTryNextModelMode(404, { error: { message: "Model unavailable right now" } }, false)).toBe(false);
+    expect(shouldTryNextModelMode(422, { error: { message: "Unprocessable entity for this model" } }, true)).toBe(true);
+    // Lo que afecta a todos los modelos por igual sí corta en ambos modos.
+    expect(shouldTryNextModelMode(400, { error: { message: "Invalid API key" } }, true)).toBe(false);
+    expect(shouldTryNextModelMode(401, { error: { message: "Unauthorized" } }, true)).toBe(false);
+    expect(shouldTryNextModelMode(429, { error: { message: "Insufficient credits" } }, true)).toBe(false);
+    expect(shouldTryNextModelMode(429, { error: { message: "Account quota limit exceeded" } }, true)).toBe(false);
   });
 });
