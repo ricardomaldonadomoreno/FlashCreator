@@ -277,10 +277,12 @@ async function requestProvider(provider: string, apiKey: string, payload: Record
   }
   const endpoint = OPENAI_COMPATIBLE_ENDPOINTS[provider];
   if (!endpoint) return unsupportedProvider(provider);
+  // Sin streaming, igual que el resto de proveedores de pago: la respuesta
+  // completa llega en una sola llamada y sin topes de tokens fijados aquí.
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, model, stream: true }),
+    body: JSON.stringify({ ...payload, model, stream: false }),
   });
   return { response, result: await readStreamingResponse(response), model };
 }
