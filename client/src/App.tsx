@@ -29,6 +29,7 @@ function Router() {
       <Route path="/ajustes"><Redirect to="/ajustes/whatsapp" /></Route>
       <Route path="/prueba-agente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/probaragente"><AuthGate><AgentTest /></AuthGate></Route>
+      <Route path="/probar-agente"><AuthGate><AgentTest /></AuthGate></Route>
       <Route path="/chat-web"><AuthGate><WebChatPage /></AuthGate></Route>
       <Route path="/chat/:slug" component={PublicChat} />
       <Route path="/404" component={NotFound} />

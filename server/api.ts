@@ -511,7 +511,11 @@ type AgentReplyResult = { reply: string; modelUsed: string; usedFallback: boolea
 
 async function generateAgentReply(db: Supabase, ownerId: string, message: string, history: Array<{ role: string; content: string }>): Promise<AgentReplyResult> {
   const { data: provider } = await db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,fallback_models,fallback_free_only").eq("owner_id", ownerId).eq("is_active", true).maybeSingle();
-  if (!provider?.encrypted_api_key || (!provider.model && !isAutomaticFreeChain(provider))) throw new Error("no_provider_configured");
+  // Conversar no es volver a probar la cadena: el modelo fijo ya quedó
+  // guardado en provider.model (lo dejó el ping de Ajustes al responder).
+  // Aquí solo se usa ese modelo con instrucciones/conocimiento/productos
+  // e historial; si todavía no hay ninguno fijo, se pide probarlo en Ajustes.
+  if (!provider?.encrypted_api_key || !provider.model) throw new Error("no_provider_configured");
   const [{ data: config }, { data: products }] = await Promise.all([
     db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
     db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),
@@ -521,20 +525,20 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   const selection = skills.length ? selectSkills(skills, message, recentText) : null;
   const systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
   const apiKey = decryptSecret(provider.encrypted_api_key);
-  const call = provider.provider === "openrouter"
-    ? await resolveOpenRouterCall(provider, apiKey)
-    : { model: provider.model, fallbackModels: provider.fallback_models ?? [] };
+  // Sin resolveOpenRouterCall ni cadena: el modelo guardado va solo, tal
+  // cual quedó fijo tras el ping. Recién si falla al conversar, el ping de
+  // Ajustes vuelve a probar la lista fresca y deja otro modelo fijo.
+  const call = { model: provider.model, fallbackModels: [] as string[] };
   // Sin max_tokens fijo: el límite de salida lo define el modelo que
   // responde en OpenRouter, no esta app (fijarlo provocaba 402 por tokens).
   const { response, result, model: modelUsed } = await requestProvider(provider.provider, apiKey, { temperature: 0.5, messages: [
       { role: "system", content: systemPrompt },
       ...history,
       { role: "user", content: message },
-    ] }, call.model, provider.base_url, call.fallbackModels, isAutomaticFreeChain(provider));
+    ] }, call.model, provider.base_url, call.fallbackModels, false);
   if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
   const reply = result.choices?.[0]?.message?.content;
   if (typeof reply !== "string" || !reply.trim()) throw new Error("empty_provider_reply");
-  await rememberWorkingFreeModel(db, ownerId, provider, modelUsed);
   return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model, skillsUsed: selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [], estimatedSkillTokens: selection?.estimatedTokens ?? 0, estimatedFullSkillTokens: selection?.estimatedFullTokens ?? 0 };
 }
 
@@ -1042,7 +1046,7 @@ export function registerApiRoutes(app: Express) {
       const result = await generateAgentReply(auth.db, auth.id, message, history);
       return res.json(result);
     } catch (error) {
-      if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Activa un proveedor y define un ID de modelo en Agente antes de probarlo.");
+      if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Todavía no hay un modelo fijo funcionando. Pruébalo primero en Ajustes > Agente: el ping deja guardado el modelo que responde.");
       if (error instanceof Error && error.message.startsWith("provider_http_")) {
         const status = Number(error.message.split(":")[0].replace("provider_http_", "")) || 502;
         let detail: any = {};
