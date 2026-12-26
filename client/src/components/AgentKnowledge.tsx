@@ -8,7 +8,8 @@ import AgentSkillsEditor from "@/components/AgentSkillsEditor";
 
 type Product = { id?: string; position: number; title: string; keywords: string; description: string; price: string; currency: string; productType: string; webUrl: string; availability: string; extraDetails: string; isActive: boolean; updatedAt?: string };
 type ProductSuggestion = Omit<Product, "id" | "position" | "isActive" | "updatedAt">;
-type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; sourceUrl: string | null; sourceLabel?: string | null; pagesVisited?: string[]; modelUsed?: string; usedFallback?: boolean };
+type KnowledgeSkillSuggestion = { name: string; description: string; content: string; triggers: string; alwaysActive: boolean; isActive: boolean };
+type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; knowledgeSkills?: KnowledgeSkillSuggestion[]; sourceUrl: string | null; sourceLabel?: string | null; pagesVisited?: string[]; modelUsed?: string; usedFallback?: boolean };
 type ConfigResponse = { agentInstructions: string; generalKnowledge: string; updatedAt: string | null; products: Product[] };
 const blankProduct = (position: number): Product => ({ position, title: "", keywords: "", description: "", price: "", currency: "USD", productType: "Producto", webUrl: "", availability: "", extraDetails: "", isActive: true });
 const productContent = (product: Product) => JSON.stringify([product.title, product.keywords, product.description, product.price, product.currency, product.productType, product.webUrl, product.availability, product.extraDetails, product.isActive]);
@@ -34,6 +35,10 @@ export default function AgentKnowledge() {
   const [importProposal, setImportProposal] = useState<ImportProposal | null>(null);
   const [includeGeneralSuggestion, setIncludeGeneralSuggestion] = useState(true);
   const [includeProductSuggestions, setIncludeProductSuggestions] = useState<boolean[]>([]);
+  const [generateKnowledgeSkills, setGenerateKnowledgeSkills] = useState(true);
+  const [includeKnowledgeSuggestions, setIncludeKnowledgeSuggestions] = useState<boolean[]>([]);
+  const [creatingKnowledgeSkills, setCreatingKnowledgeSkills] = useState(false);
+  const [skillsReloadKey, setSkillsReloadKey] = useState(0);
 
   useEffect(() => {
     if (!supabase) return;
@@ -55,10 +60,11 @@ export default function AgentKnowledge() {
   const freeProductPositions = products.filter(product => !product.title.trim() && !savedProducts.find(saved => saved.position === product.position)?.id).map(product => product.position);
 
   const requestImportProposal = async (source: string, sourceLabel = "") => {
-    const proposal = await apiRequest<ImportProposal>("/api/agent-knowledge/import", { method: "POST", body: JSON.stringify({ source, sourceLabel }) });
+    const proposal = await apiRequest<ImportProposal>("/api/agent-knowledge/import", { method: "POST", body: JSON.stringify({ source, sourceLabel, generateKnowledgeSkills }) });
     setImportProposal(proposal);
     setIncludeGeneralSuggestion(Boolean(proposal.generalKnowledge.trim()));
     setIncludeProductSuggestions(proposal.products.map((_, index) => index < freeProductPositions.length));
+    setIncludeKnowledgeSuggestions((proposal.knowledgeSkills ?? []).map(() => true));
     if (proposal.usedFallback) toast.info("Análisis completado con un modelo de respaldo", { description: proposal.modelUsed ?? "El proveedor pasó al siguiente modelo configurado." });
     return proposal;
   };
@@ -93,7 +99,7 @@ export default function AgentKnowledge() {
     }
   };
 
-  const applyImportProposal = () => {
+  const applyImportProposal = async () => {
     if (!importProposal) return;
     let applied = 0;
     if (includeGeneralSuggestion && importProposal.generalKnowledge.trim()) {
@@ -111,11 +117,28 @@ export default function AgentKnowledge() {
       setExpandedPosition(positions[selected.length - 1] ?? null);
       applied += selected.length;
     }
+    const selectedKnowledge = (importProposal.knowledgeSkills ?? []).filter((_, index) => includeKnowledgeSuggestions[index]);
+    let createdKnowledge = 0;
+    if (selectedKnowledge.length) {
+      setCreatingKnowledgeSkills(true);
+      try {
+        for (const skill of selectedKnowledge) {
+          await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...skill, alwaysActive: false, isActive: true }) });
+          createdKnowledge++;
+        }
+        if (createdKnowledge) setSkillsReloadKey(key => key + 1);
+      } catch (error) {
+        toast.error("No se pudieron crear todos los conocimientos", { description: error instanceof Error ? error.message : "Revisa la sección de habilidades e inténtalo de nuevo." });
+      } finally {
+        setCreatingKnowledgeSkills(false);
+      }
+    }
+    applied += createdKnowledge;
     if (!applied) {
       toast.error("Selecciona al menos una sugerencia disponible.");
       return;
     }
-    toast.success("Sugerencias añadidas como borrador", { description: "Revisa los campos y pulsa Guardar conocimiento para confirmar." });
+    toast.success(createdKnowledge ? "Conocimientos del negocio creados" : "Sugerencias añadidas como borrador", { description: createdKnowledge ? `${createdKnowledge} conocimiento${createdKnowledge === 1 ? "" : "s"} privado${createdKnowledge === 1 ? "" : "s"} bajo demanda en Habilidades. Revisa los campos y pulsa Guardar conocimiento para confirmar el resto.` : "Revisa los campos y pulsa Guardar conocimiento para confirmar." });
     setImportProposal(null);
     setImportOpen(false);
   };
@@ -207,13 +230,14 @@ export default function AgentKnowledge() {
 
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
 
-    <AgentSkillsEditor />
+    <AgentSkillsEditor reloadKey={skillsReloadKey} />
 
     <section className="wa-knowledge-section" aria-labelledby="business-knowledge-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-knowledge-title">Sobre tu negocio</h3><p>Información factual que el agente puede usar para responder preguntas.</p></div></div>
       <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></div>
       {importOpen && <div className="wa-knowledge-importer">
         <label className="wa-form-field"><span className="wa-field-label">Enlace público, texto o archivo del negocio</span><textarea maxLength={30000} value={importSource} onChange={event => setImportSource(event.target.value)} placeholder="Pega una URL pública (https://…) o copia aquí la información del negocio." rows={4} /><span className="wa-knowledge-example">Si pegas la página principal de tu sitio, también revisamos sus subpáginas del mismo sitio para detectar productos. La página debe ser pública y accesible sin iniciar sesión. También puedes subir un archivo .txt o .md.</span></label>
+        <label className="wa-knowledge-import-choice"><input type="checkbox" checked={generateKnowledgeSkills} onChange={event => setGenerateKnowledgeSkills(event.target.checked)} /><span><strong>Generar conocimientos del negocio</strong><small>Usa el modelo fijo guardado en Agente para condensar la fuente y segmentarla en conocimientos privados por tema. Se cargan solo cuando el cliente pregunta por ese tema, para gastar menos contexto.</small></span></label>
         <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void generateImportProposal()} disabled={importLoading || importFileBusy || !importSource.trim() || !supabase}><Sparkles size={14} /> {importLoading ? "Analizando información…" : "Preparar sugerencias"}</button><label className={`wa-secondary-button ${importFileBusy || importLoading || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {importFileBusy ? "Analizando archivo…" : "Subir archivo .txt o .md"}<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden disabled={importFileBusy || importLoading || !supabase} onChange={event => { void importTextFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label></div>
         {importProposal && <div className="wa-knowledge-import-preview" aria-live="polite">
           <div className="wa-knowledge-import-preview-heading"><strong>Revisa lo encontrado antes de aplicarlo</strong><span>{importProposal.sourceUrl ? `Fuente: ${importProposal.sourceUrl}` : importProposal.sourceLabel ? `Fuente: ${importProposal.sourceLabel}` : "Fuente: texto pegado"}</span></div>
@@ -221,8 +245,9 @@ export default function AgentKnowledge() {
           {importProposal.generalKnowledge && <label className="wa-knowledge-import-choice"><input type="checkbox" checked={includeGeneralSuggestion} onChange={event => setIncludeGeneralSuggestion(event.target.checked)} /><span>Incluir en “Sobre tu negocio”</span></label>}
           {importProposal.generalKnowledge ? <textarea className="wa-knowledge-import-general" maxLength={12000} value={importProposal.generalKnowledge} onChange={event => setImportProposal(current => current ? { ...current, generalKnowledge: event.target.value } : current)} rows={5} /> : <p className="wa-knowledge-import-empty">No se encontraron datos generales claros. Puedes probar pegando más información.</p>}
           {importProposal.products.length > 0 && <div className="wa-knowledge-import-products"><strong>Productos o servicios detectados</strong>{importProposal.products.map((product, index) => <label className={`wa-knowledge-import-product ${!freeProductPositions[index] ? "is-unavailable" : ""}`} key={`${product.title}-${index}`}><input type="checkbox" checked={Boolean(includeProductSuggestions[index])} disabled={!freeProductPositions[index]} onChange={event => setIncludeProductSuggestions(current => current.map((selected, item) => item === index ? event.target.checked : selected))} /><span><b>{product.title}</b><small>{[product.productType, product.price && `${product.price} ${product.currency}`].filter(Boolean).join(" · ") || product.description}</small>{!freeProductPositions[index] && <em>No hay espacio libre; no se sobrescribirán productos guardados.</em>}</span></label>)}</div>}
-          {importProposal.products.length === 0 && !importProposal.generalKnowledge && <p className="wa-knowledge-import-empty">No se encontraron sugerencias. Prueba con otra página o pega más texto.</p>}
-          <div className="wa-knowledge-import-actions"><button type="button" className="wa-secondary-button" onClick={() => setImportProposal(null)}>Descartar</button><button type="button" className="wa-primary-button" onClick={applyImportProposal} disabled={!includeGeneralSuggestion && !includeProductSuggestions.some(Boolean)}><Check size={14} /> Aplicar selección</button></div>
+          {(importProposal.knowledgeSkills ?? []).length > 0 && <div className="wa-knowledge-import-products"><strong>Conocimientos del negocio detectados</strong><span className="wa-knowledge-example">Se crearán como habilidades privadas encendidas, pero sin “Siempre activa”: el agente cargará solo el tema que coincida con la pregunta.</span>{(importProposal.knowledgeSkills ?? []).map((skill, index) => <label className="wa-knowledge-import-product" key={`${skill.name}-${index}`}><input type="checkbox" checked={Boolean(includeKnowledgeSuggestions[index])} onChange={event => setIncludeKnowledgeSuggestions(current => current.map((selected, item) => item === index ? event.target.checked : selected))} /><span><b>{skill.name}</b><small>{skill.description || skill.content.slice(0, 160)}</small><small>Disparadores: {skill.triggers || "sin palabras clave"}</small></span></label>)}</div>}
+          {importProposal.products.length === 0 && !importProposal.generalKnowledge && !(importProposal.knowledgeSkills ?? []).length && <p className="wa-knowledge-import-empty">No se encontraron sugerencias. Prueba con otra página o pega más texto.</p>}
+          <div className="wa-knowledge-import-actions"><button type="button" className="wa-secondary-button" onClick={() => setImportProposal(null)}>Descartar</button><button type="button" className="wa-primary-button" onClick={() => void applyImportProposal()} disabled={creatingKnowledgeSkills || (!includeGeneralSuggestion && !includeProductSuggestions.some(Boolean) && !includeKnowledgeSuggestions.some(Boolean))}><Check size={14} /> {creatingKnowledgeSkills ? "Creando conocimientos…" : "Aplicar selección"}</button></div>
         </div>}
       </div>}
       <label className="wa-form-field"><span className="wa-field-label">Datos del negocio</span><textarea maxLength={30000} value={generalKnowledge} onChange={event => setGeneralKnowledge(event.target.value)} placeholder="Ejemplo: Somos una tienda de… Atendemos de lunes a viernes… Aceptamos pagos por… Nuestra política de cambios es…" rows={6} /><CharacterCount value={generalKnowledge} limit={30000} /><span className="wa-knowledge-example">Incluye horarios, ubicación, formas de pago, envíos, políticas y preguntas frecuentes.</span></label>

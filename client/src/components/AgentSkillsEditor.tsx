@@ -44,7 +44,7 @@ const blankSkill = (position: number): Skill => ({
 const skillContent = (skill: Skill) => JSON.stringify([skill.name, skill.description, skill.content, skill.triggers, skill.alwaysActive, skill.isActive]);
 const estimateTokens = (text: string) => (text ? Math.max(1, Math.round(text.length / 4)) : 0);
 
-export default function AgentSkillsEditor() {
+export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: number }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [savedSkills, setSavedSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase));
@@ -72,7 +72,7 @@ export default function AgentSkillsEditor() {
     void apiRequest<{ templates: GalleryTemplate[] }>("/api/agent-skill-templates")
       .then(result => setGallery(result.templates))
       .catch(() => setGallery([]));
-  }, []);
+  }, [reloadKey]);
 
   const dirtyIds = skills.filter(skill => {
     const saved = savedSkills.find(item => item.id === skill.id);
