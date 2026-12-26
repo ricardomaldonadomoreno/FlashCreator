@@ -76,16 +76,15 @@ describe("OpenRouter automatic model fallback", () => {
     expect(shouldTryNextModelMode(429, { error: { message: "Account quota limit exceeded" } }, true)).toBe(false);
   });
 
-  it("spaces the hop to the next free model only after a 429 in automatic mode", () => {
-    // Sin Retry-After: 1 s para no entrar en ráfaga contra el límite por
-    // minuto de la cuenta gratuita.
-    expect(modelHopDelayMs(429, null, true)).toBe(1000);
+  it("spaces the hop to the next free model after any failure in automatic mode", () => {
+    // Sin Retry-After: 3 s mínimo (cuenta gratuita: 20 solicitudes/min).
+    expect(modelHopDelayMs(429, null, true)).toBe(3000);
     // Con Retry-After: se respeta, con techo de 15 s.
     expect(modelHopDelayMs(429, "3", true)).toBe(3000);
     expect(modelHopDelayMs(429, "120", true)).toBe(15000);
-    // Otros errores saltan al instante; en manual nunca se espera.
-    expect(modelHopDelayMs(500, "3", true)).toBe(0);
-    expect(modelHopDelayMs(400, null, true)).toBe(0);
+    // Cualquier fallo en automático espera; en manual nunca se espera.
+    expect(modelHopDelayMs(500, "3", true)).toBe(3000);
+    expect(modelHopDelayMs(400, null, true)).toBe(3000);
     expect(modelHopDelayMs(429, "3", false)).toBe(0);
   });
 });

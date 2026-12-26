@@ -78,18 +78,15 @@ function providerErrorMessage(result: any, status: number): string {
 // ventana fijada por la app sirve modelos muertos. Solo se comparte la
 // petición en curso entre llamadas simultáneas; nada queda guardado entre
 // llamadas, así una instancia caliente de Vercel nunca sirve una cadena vieja.
-// En automático SIN Authorization a propósito: con API key, OpenRouter
-// devuelve solo los modelos disponibles para esa cuenta (filtrados por su
-// privacidad/guardrails) y la cadena automática queda corta. Sin clave
-// devuelve la lista pública completa de gratuitos, que es la que debe
-// probarse. En manual se mantiene la clave como hasta ahora.
+// Mismo catálogo que el manual: se pide con la API key de la cuenta, así
+// la cadena automática solo prueba modelos que esa cuenta puede usar.
 let openRouterCatalogPromise: Promise<any[] | null> | null = null;
 
-async function fetchOpenRouterCatalog(apiKey?: string): Promise<any[] | null> {
+async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
   if (!openRouterCatalogPromise) {
     openRouterCatalogPromise = (async () => {
       try {
-        const response = await fetch(openRouterTextChatModelsUrl(), { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined, signal: AbortSignal.timeout(10_000) });
+        const response = await fetch(openRouterTextChatModelsUrl(), { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000) });
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(result.data)) return null;
         return result.data.filter(isTextOnlyChatModel);
@@ -147,7 +144,7 @@ async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ m
   // elegido primero y el resto del catálogo detrás. Sin caché entre
   // llamadas y sin listas guardadas en la base.
   if (provider?.provider !== "openrouter") return resolveOpenRouterChain(provider, null);
-  const catalog = await fetchOpenRouterCatalog(isAutomaticFreeChain(provider) ? undefined : apiKey);
+  const catalog = await fetchOpenRouterCatalog(apiKey);
   return resolveOpenRouterChain(provider, catalog);
 }
 
@@ -174,8 +171,8 @@ function sleepMs(ms: number): Promise<void> {
 const OPENROUTER_MODEL_TIMEOUT_MS = 20_000;
 
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false) {
-  // ponytail: en modo automatico, si la lista fresca se agota sin exito se actualiza el catalogo y se repite UNA vez antes de rendirse. Los proveedores gratuitos se liberan en segundos; rendirse en la primera pasada con una lista corta/saturada es justo el fallo reportado. Manual no repite.
-  const maxPasses = automaticFreeChain ? 2 : 1;
+  // ponytail: una sola pasada espaciada (ver modelHopDelayMs). Repetir la lista en ráfaga quemaba la cuota por minuto de la cuenta y ningún modelo alcanzaba a responder; la próxima llamada vuelve a pedir la lista fresca.
+  const maxPasses = 1;
   let lastAttempt: any = null;
   for (let pass = 1; pass <= maxPasses; pass++) {
     let chainModel = preferredModel;
@@ -271,9 +268,11 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     // llamada consulte el catálogo fresco de OpenRouter. Solo se llama
     // a otro modelo gratuito cuando el que se estaba probando falla.
     invalidateOpenRouterCatalog();
-    // ponytail: tras un 429 sí se espera (Retry-After o 1 s): saltar en ráfaga quema toda la cadena contra el límite por minuto de la cuenta gratuita y ningún modelo llega a responder. Otros errores saltan al instante.
+    // ponytail: tras un fallo en automático se espera antes del siguiente modelo (mínimo 3 s, o lo que pida Retry-After/X-RateLimit-Reset): disparar la lista seguida quema el límite por minuto de la cuenta gratuita y todos vuelven 429 aunque el modelo funcione.
     if (index < candidates.length - 1) {
-      const delayMs = modelHopDelayMs(response.status, response.headers.get("retry-after"), automaticFreeChain);
+      let delayMs = modelHopDelayMs(response.status, response.headers.get("retry-after"), automaticFreeChain);
+      const resetAt = Number(response.headers.get("x-ratelimit-reset"));
+      if (Number.isFinite(resetAt) && resetAt > 0) delayMs = Math.max(delayMs, Math.min(resetAt - Date.now(), 15_000));
       if (delayMs > 0) await sleepMs(delayMs);
     }
   }
