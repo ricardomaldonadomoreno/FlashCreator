@@ -53,14 +53,14 @@ export function isToolOnlyModel(model: any): boolean {
  * número: el tamaño de la cadena lo define OpenRouter, no esta app.
  * OpenRouter rota el catálogo por día, usuario y región, así que el orden
  * lo pone el proveedor, no esta app. No se excluye ningún modelo por
- * metadatos de herramientas, salvo los tool-only puros (solo aceptan
- * `tools`/`tool_choice`, sin ningún parámetro de chat): no pueden
- * responder un chat normal y quemarían el primer intento de la cadena.
+ * metadatos de herramientas: que un modelo solo liste `tools` entre sus
+ * parámetros soportados no significa que no genere texto (su salida
+ * declarada manda). Si no responde chat, el salto en vivo lo descarta.
  */
 export function selectDynamicFreeChatModels(models: any[], exclude: string[] = []): string[] {
   const excluded = new Set(exclude.filter(Boolean));
   return (Array.isArray(models) ? models : [])
-    .filter(model => isFreeChatModel(model) && !isToolOnlyModel(model) && typeof model.id === "string" && !excluded.has(model.id))
+    .filter(model => isFreeChatModel(model) && typeof model.id === "string" && !excluded.has(model.id))
     .map(model => model.id);
 }
 
