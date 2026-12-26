@@ -147,12 +147,15 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
   // Sin corte artificial: la cadena dinámica ya viene acotada (24) y cada
   // candidato solo se prueba si el anterior falló por cuota/disponibilidad.
+  // No-streaming primero: varios modelos gratuitos rechazan streaming con
+  // 429 «Provider returned error» aunque sí responden sin streaming, y eso
+  // quemaba la cadena entera antes de llegar a un modelo que funciona.
   const candidates = [preferredModel, ...fallbackModels.filter((model, index) => model && model !== preferredModel && fallbackModels.indexOf(model) === index)];
-  const attempts: Array<{ stream: boolean }> = [{ stream: true }, { stream: false }];
+  const attempts: Array<{ stream: boolean }> = [{ stream: false }, { stream: true }];
   let lastResponse: any = null;
   let lastResult: any = null;
   let lastModel = candidates[0] ?? preferredModel;
-  let rateLimitedModels = 0;
+  const rateLimitedModelIds = new Set<string>();
   let accountBlocked = false;
   for (let index = 0; index < candidates.length; index++) {
     const model = candidates[index];
@@ -168,8 +171,8 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
       lastResponse = response;
       lastResult = result;
       lastModel = model;
-      if (response.status === 429 && attempt === 0) {
-        rateLimitedModels += 1;
+      if (response.status === 429) {
+        rateLimitedModelIds.add(model);
         if (/insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(detail)) accountBlocked = true;
       }
       // Un modelo del catálogo puede declarar salida de texto pero OpenRouter
@@ -205,9 +208,12 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
     : lastDetail ? ` (${lastModel}: ${lastDetail})` : "";
   // OpenRouter limita los modelos gratuitos por CUENTA (50 solicitudes/día
   // sin compras; 1.000/día con al menos 10 créditos comprados), no por
-  // modelo. Si toda la cadena gratuita devuelve 429, cambiar de modelo no
-  // ayuda: el remedio es esperar al reinicio diario UTC o comprar créditos.
-  const freeQuotaExhausted = !accountBlocked && rateLimitedModels >= Math.max(1, candidates.length);
+  // modelo. Solo si TODA la cadena probada devolvió 429 tiene sentido
+  // decir que la cuota de la cuenta se agotó; si solo fallaron algunos,
+  // el mensaje anterior culpaba a la cuota sin fundamento (OpenCode seguía
+  // funcionando con la misma cuenta porque esos 429 eran por modelo).
+  const rateLimitedModels = rateLimitedModelIds.size;
+  const freeQuotaExhausted = !accountBlocked && candidates.length > 0 && rateLimitedModels >= candidates.length;
   const quotaHint = freeQuotaExhausted
     ? ` OpenRouter agotó tu cuota diaria de modelos gratuitos (${rateLimitedModels} modelos probados, todos con límite alcanzado): ese límite es por cuenta, no por modelo, así que cambiar de modelo no lo resuelve. Se reinicia a las 00:00 UTC. Para tener 1.000 solicitudes gratuitas al día, compra al menos 10 créditos una sola vez en openrouter.ai (tus créditos no se gastan en modelos gratuitos).`
     : "";
