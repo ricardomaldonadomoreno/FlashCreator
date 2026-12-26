@@ -49,14 +49,15 @@ export function isToolOnlyModel(model: any): boolean {
  * Modelos gratuitos aptos para chat, EN EL ORDEN EXACTO en que los manda
  * OpenRouter. Sin puntajes, sin primero/último para ningún modelo: la app
  * solo filtra gratuitos de chat y, si uno falla, salta al siguiente de la
- * lista tal como llegó. OpenRouter rota el catálogo por día, usuario y
- * región, así que el orden lo pone el proveedor, no esta app.
+ * lista tal como llegó, sin cortar la lista en ningún número: el tamaño
+ * de la cadena lo define OpenRouter, no esta app. OpenRouter rota el
+ * catálogo por día, usuario y región, así que el orden lo pone el
+ * proveedor, no esta app.
  */
-export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [], limit = 24): string[] {
+export function selectDynamicFreeChatModels(models: any[], exclude: string[] = []): string[] {
   const excluded = new Set(exclude.filter(Boolean));
   return (Array.isArray(models) ? models : [])
     .filter(model => isFreeChatModel(model) && !isToolOnlyModel(model) && typeof model.id === "string" && !excluded.has(model.id))
-    .slice(0, limit)
     .map(model => model.id);
 }
 
@@ -89,7 +90,7 @@ export function resolveOpenRouterChain(provider: any, catalog: any[] | null): { 
     return { model: preferred, fallbackModels: saved };
   }
   if (!Array.isArray(catalog)) return { model: "", fallbackModels: [] };
-  const dynamic = selectDynamicFreeChatModels(catalog, [], 24);
+  const dynamic = selectDynamicFreeChatModels(catalog, []);
   if (dynamic.length === 0) return { model: "", fallbackModels: [] };
   return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
 }

@@ -73,7 +73,7 @@ describe("OpenRouter text chat model filtering", () => {
       chat("vendor/image-only", { architecture: { output_modalities: ["image"] } }),
       chat("vendor/multi-free", { architecture: { output_modalities: ["text", "audio"] } }),
     ];
-    const chain = selectDynamicFreeChatModels(catalog, [], 8);
+    const chain = selectDynamicFreeChatModels(catalog, []);
     expect(chain).not.toContain("vendor/paid");
     expect(chain).not.toContain("vendor/per-request");
     expect(chain).not.toContain("vendor/tool-only");
@@ -90,19 +90,23 @@ describe("OpenRouter text chat model filtering", () => {
 
     // El router gratuito tampoco recibe trato especial: queda donde el
     // catálogo lo pone, ni primero ni último por decisión de la app.
-    const withRouter = selectDynamicFreeChatModels([chat("openrouter/free"), ...catalog], [], 24);
+    const withRouter = selectDynamicFreeChatModels([chat("openrouter/free"), ...catalog], []);
     expect(withRouter[0]).toBe("openrouter/free");
     expect(withRouter.indexOf("openrouter/free")).toBeLessThan(withRouter.indexOf("vendor/free-b"));
-    const routerAtEnd = selectDynamicFreeChatModels([...catalog, chat("openrouter/free")], [], 24);
+    const routerAtEnd = selectDynamicFreeChatModels([...catalog, chat("openrouter/free")], []);
     expect(routerAtEnd[routerAtEnd.length - 1]).toBe("openrouter/free");
     expect(withRouter).toContain("vendor/free-a");
-    expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"], 8)).not.toContain("vendor/free-a");
-    expect(selectDynamicFreeChatModels(catalog, [], 2)).toHaveLength(2);
+    expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"])).not.toContain("vendor/free-a");
+    // Sin tope fijado por la app: la cadena incluye TODOS los gratuitos
+    // aptos que manda OpenRouter; el tamaño lo define el proveedor.
+    expect(chain).toHaveLength(3);
+    const bigCatalog = Array.from({ length: 40 }, (_item, index) => chat(`vendor/free-${index}`));
+    expect(selectDynamicFreeChatModels(bigCatalog, [])).toHaveLength(40);
   });
 
   it("returns an empty chain when the catalog has no usable free chat models", () => {
-    expect(selectDynamicFreeChatModels([], [], 8)).toEqual([]);
-    expect(selectDynamicFreeChatModels([chat("vendor/paid", { pricing: { prompt: "2", completion: "2" } })], [], 8)).toEqual([]);
+    expect(selectDynamicFreeChatModels([], [])).toEqual([]);
+    expect(selectDynamicFreeChatModels([chat("vendor/paid", { pricing: { prompt: "2", completion: "2" } })], [])).toEqual([]);
   });
 
   it("automatic mode ignores any saved fixed model and starts from the first free model OpenRouter sends", () => {
