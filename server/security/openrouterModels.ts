@@ -64,8 +64,12 @@ export function selectDynamicFreeChatModels(models: any[], exclude: string[] = [
 /**
  * Modo automático de OpenRouter: activo cuando el proveedor es OpenRouter
  * y la opción «Cadena automática de modelos gratuitos» está tildada
- * (fallback_free_only !== false). En este modo NO existe un modelo
- * principal elegido a mano: el único filtro válido es ese toggle.
+ * (fallback_free_only !== false). En este modo no hay modelo principal
+ * elegido a mano: el único filtro válido es ese toggle. El campo
+ * `provider.model` guarda el último modelo gratuito que respondió bien
+ * (lo respalda el backend tras cada éxito); la próxima llamada arranca
+ * desde ahí si sigue en el catálogo fresco, y si no, desde el primer
+ * gratuito fresco que mande OpenRouter.
  */
 export function isAutomaticFreeChain(provider: any): boolean {
   return provider?.provider === "openrouter" && provider?.fallback_free_only !== false;
@@ -80,12 +84,14 @@ export function isAutomaticFreeChain(provider: any): boolean {
  *   momento, gratuitos y de pago mezclados en su orden exacto), sin
  *   guardar esa lista en la base. Si el elegido falla, la llamada salta
  *   sola al siguiente de esa lista fresca.
- * - Automático (OpenRouter con el toggle tildado): se ignora por completo
- *   cualquier modelo guardado (p. ej. un valor viejo fijado en la base).
- *   La cadena es la lista de modelos gratuitos aptos para chat tal como
- *   la manda OpenRouter, en su orden exacto, y la llamada arranca desde
- *   el primer elemento de esa lista. Si el catálogo no responde o no hay
- *   gratuitos, no se inventa ningún modelo fijo: la cadena queda vacía.
+ * - Automático (OpenRouter con el toggle tildado): la cadena es la lista
+ *   de modelos gratuitos aptos para chat tal como la manda OpenRouter,
+ *   en su orden exacto. Si el modelo guardado (último que respondió
+ *   bien, respaldado por el backend en Supabase) sigue en esa lista
+ *   fresca, la llamada arranca desde él para no volver a tropezar con
+ *   los saturados anteriores; si ya no está, arranca desde el primer
+ *   gratuito fresco. Si el catálogo no responde o no hay gratuitos, no
+ *   se inventa ningún modelo fijo: la cadena queda vacía.
  * - Otros proveedores: comportamiento legacy (modelo guardado y sus
  *   respaldos guardados), sin catálogo de OpenRouter.
  */
@@ -95,7 +101,12 @@ export function resolveOpenRouterChain(provider: any, catalog: any[] | null): { 
     if (!Array.isArray(catalog)) return { model: "", fallbackModels: [] };
     const dynamic = selectDynamicFreeChatModels(catalog, []);
     if (dynamic.length === 0) return { model: "", fallbackModels: [] };
-    return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
+    const startIndex = preferred ? dynamic.indexOf(preferred) : -1;
+    if (startIndex < 0) return { model: dynamic[0], fallbackModels: dynamic.slice(1) };
+    // Rotación desde el último que funcionó: él primero y el resto de la
+    // lista fresca detrás, en orden, sin duplicarlo. Nada se descarta:
+    // si él también falla, se sigue con los siguientes de la lista fresca.
+    return { model: preferred, fallbackModels: [...dynamic.slice(startIndex + 1), ...dynamic.slice(0, startIndex)] };
   }
   if (provider?.provider !== "openrouter") {
     const saved = Array.isArray(provider?.fallback_models) ? provider.fallback_models.filter((item: any) => typeof item === "string" && item.trim()) : [];

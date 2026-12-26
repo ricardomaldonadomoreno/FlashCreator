@@ -120,6 +120,20 @@ function invalidateOpenRouterCatalog() {
  * elegido va primero y el resto del catálogo fresco de OpenRouter va
  * detrás como respaldo automático, en el orden de OpenRouter.
  */
+/**
+ * Respalda en Supabase el modelo gratuito que respondió bien en modo
+ * automático. La próxima llamada arranca desde ahí si sigue en el
+ * catálogo fresco, sin volver a tropezar con los saturados anteriores.
+ * No es un modelo fijo elegido a mano: si OpenRouter lo retira del
+ * catálogo, la cadena vuelve a arrancar desde el primer gratuito fresco.
+ * En modo manual u otros proveedores no se toca nada.
+ */
+async function rememberWorkingFreeModel(db: Supabase, ownerId: string, provider: any, workingModel: string) {
+  if (!isAutomaticFreeChain(provider) || !workingModel || workingModel === provider.model) return;
+  const { error } = await db.from("agent_providers").update({ model: workingModel }).eq("owner_id", ownerId).eq("is_active", true);
+  if (error) console.error("[openrouter:auto] no se pudo respaldar el modelo que funcionó", error.message);
+}
+
 async function resolveOpenRouterCall(provider: any, apiKey: string): Promise<{ model: string; fallbackModels: string[] }> {
   // OpenRouter siempre se resuelve contra el catálogo fresco de esta
   // llamada: automático filtra solo gratuitos; manual pone el modelo
@@ -401,6 +415,7 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
   const reply = result.choices?.[0]?.message?.content;
   if (typeof reply !== "string" || !reply.trim()) throw new Error("empty_provider_reply");
+  await rememberWorkingFreeModel(db, ownerId, provider, modelUsed);
   return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model, skillsUsed: selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [], estimatedSkillTokens: selection?.estimatedTokens ?? 0, estimatedFullSkillTokens: selection?.estimatedFullTokens ?? 0 };
 }
 
@@ -567,13 +582,16 @@ export function registerApiRoutes(app: Express) {
     // resuelve dinámicamente desde el catálogo vigente de OpenRouter.
     // Si un cliente antiguo envía la lista, se limpia sin error.
     if (Object.prototype.hasOwnProperty.call(req.body ?? {}, "fallbackModels")) patch.fallback_models = [];
-    // Modo automático (OpenRouter + toggle tildado): el modelo guardado se
-    // limpia y se ignora por completo; no hay selección manual que validar.
+    // Modo automático (OpenRouter + toggle tildado): no hay selección
+    // manual que validar ni lista guardada que arrastrar. El campo model
+    // guarda el último modelo gratuito que respondió bien (lo respalda
+    // el backend tras cada éxito y la UI no lo muestra como modelo fijo);
+    // al activar el toggle se limpia ese respaldo para empezar de cero.
     // El toggle puede venir en este mismo PATCH o ya estar guardado así.
     const wantsAutomatic = existing.provider === "openrouter" && (hasFallbackFreeOnly ? req.body.fallbackFreeOnly === true : existing.fallback_free_only !== false);
     if (wantsAutomatic) {
-      patch.model = "";
       patch.fallback_models = [];
+      if (hasFallbackFreeOnly) patch.model = "";
     } else if (existing.provider === "openrouter" && model) {
       try {
         const { response, result, models } = await fetchOpenRouterTextChatModels(decryptSecret(existing.encrypted_api_key));
@@ -624,6 +642,7 @@ export function registerApiRoutes(app: Express) {
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const reply = result.choices?.[0]?.message?.content;
       if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor respondió, pero sin contenido legible. Revisa el modelo seleccionado.");
+      await rememberWorkingFreeModel(auth.db, auth.id, provider, modelUsed || call.model);
       return res.json({ ok: true, provider: provider.provider, label: provider.label, modelUsed: modelUsed || call.model, latencyMs, reply: reply.trim().slice(0, 120) });
     } catch {
       return jsonError(res, 502, "No se pudo contactar el proveedor o descifrar la clave. Revisa la API key y el modelo.");
@@ -853,6 +872,7 @@ export function registerApiRoutes(app: Express) {
       availability: clean(product?.availability, 500),
       extraDetails: clean(product?.extraDetails, 4000),
     })).filter((product: any) => product.title);
+    await rememberWorkingFreeModel(auth.db, auth.id, provider, modelUsed);
     return res.json({ generalKnowledge: clean(parsed.generalKnowledge, 12_000), products, sourceUrl: sourceUrl || null, modelUsed, usedFallback: modelUsed !== call.model });
   }));
 
@@ -1248,6 +1268,7 @@ export function registerApiRoutes(app: Express) {
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const draft = result.choices?.[0]?.message?.content;
       if (typeof draft !== "string" || !draft.trim()) return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
+      await rememberWorkingFreeModel(auth.db, auth.id, provider, modelUsed);
       return res.json({ draft: draft.trim(), modelUsed, usedFallback: modelUsed !== call.model });
     } catch {
       return jsonError(res, 502, "No se pudo contactar el proveedor o descifrar la clave.");
