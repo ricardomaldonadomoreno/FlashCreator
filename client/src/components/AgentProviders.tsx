@@ -26,6 +26,7 @@ export default function AgentProviders({ locked }: Props) {
   const [form, setForm] = useState({ provider: "openrouter", label: "", apiKey: "", model: "", baseUrl: "" });
   const [testingConnection, setTestingConnection] = useState(false);
   const [testResult, setTestResult] = useState<ConnectionTestResult | null>(null);
+  const [testingModel, setTestingModel] = useState("");
   const [testError, setTestError] = useState<ConnectionTestError | null>(null);
 
   const loadProviders = async () => {
@@ -57,15 +58,43 @@ export default function AgentProviders({ locked }: Props) {
     setTestingConnection(true);
     setTestResult(null);
     setTestError(null);
+    setTestingModel("");
+    const automatic = isAutomatic(activeProvider);
     try {
-      const result = await apiRequest<ConnectionTestResult>("/api/providers/test", { method: "POST", body: JSON.stringify({}) });
-      setTestResult(result);
-      toast.success("Conexión del agente verificada", { description: `${result.modelUsed} respondió en ${(result.latencyMs / 1000).toFixed(1)} s.` });
+      if (!automatic) {
+        const result = await apiRequest<ConnectionTestResult>("/api/providers/test", { method: "POST", body: JSON.stringify({}) });
+        setTestResult(result);
+        toast.success("Conexión del agente verificada", { description: `${result.modelUsed} respondió en ${(result.latencyMs / 1000).toFixed(1)} s.` });
+        return;
+      }
+      // Automático, uno por uno: la lista fresca se carga una sola vez y
+      // cada candidato se manda SOLO al backend, que lo registra en
+      // Supabase (agent_providers.model) antes de probarlo. Si falla, el
+      // backend ya dejó registrado ese modelo y aquí se manda el
+      // siguiente: nunca 15 llamadas a la vez ni en ráfaga.
+      const { models } = await apiRequest<{ models: ModelOption[] }>(`/api/providers/${activeProvider.id}/models`);
+      const freeModels = models.filter(model => model.isFree).map(model => model.id);
+      if (freeModels.length === 0) throw new Error("La lista fresca de OpenRouter no trajo modelos gratuitos.");
+      let lastMessage = "Ningún modelo gratuito respondió.";
+      for (let index = 0; index < freeModels.length; index++) {
+        const candidate = freeModels[index];
+        setTestingModel(`${index + 1}/${freeModels.length} · ${candidate}`);
+        try {
+          const result = await apiRequest<ConnectionTestResult>("/api/providers/test", { method: "POST", body: JSON.stringify({ model: candidate }) });
+          setTestResult(result);
+          setProviders(current => current.map(item => item.id === activeProvider.id ? { ...item, model: result.modelUsed } : item));
+          toast.success("Conexión del agente verificada", { description: `${result.modelUsed} respondió en ${(result.latencyMs / 1000).toFixed(1)} s.` });
+          return;
+        } catch (error) {
+          lastMessage = `${candidate}: ${error instanceof Error ? error.message : "sin respuesta"}`;
+        }
+      }
+      throw new Error(`Ningún modelo gratuito respondió. Último fallo: ${lastMessage}.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "No se pudo probar la conexión.";
       setTestError({ message, at: new Date().toISOString() });
       toast.error("La conexión del agente falló", { description: message });
-    } finally { setTestingConnection(false); }
+    } finally { setTestingConnection(false); setTestingModel(""); }
   };
 
   const loadModels = async (provider: Provider) => {
@@ -184,6 +213,7 @@ export default function AgentProviders({ locked }: Props) {
         {activeAutomatic && <p className="wa-agent-status-note">Cadena automática de modelos gratuitos: no hay ningún modelo fijo elegido a mano. Se usan los gratuitos que OpenRouter envíe, en su orden, y se salta sola al siguiente si uno falla. Sin cargos.</p>}
         <div className="wa-agent-status-actions">
           <button type="button" className="wa-primary-button" onClick={() => void testConnection()} disabled={locked || !activeProvider || testingConnection}>{testingConnection ? <><RefreshCw size={14} className="wa-spin" /> Probando…</> : <><PlugZap size={14} /> Probar conexión</>}</button>
+          {testingConnection && testingModel && <span className="wa-test-progress" role="status"><small>Probando modelo</small><strong>{testingModel}</strong></span>}
           <Link href="/probaragente" className="wa-secondary-button"><Sparkles size={14} /> Probar agente</Link>
         </div>
         {testResult && <div className="wa-agent-test-result is-ok" role="status"><Check size={15} /><span><strong>Conexión verificada</strong><small>{testResult.label} · {testResult.modelUsed} · {(testResult.latencyMs / 1000).toFixed(1)} s · respondió “{testResult.reply}”</small></span></div>}

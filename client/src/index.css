@@ -698,7 +698,9 @@ a.wa-setup-step:hover strong { color: #1b603c; }
 .wa-agent-checklist strong { color: #344b3b; font-size: 9px; font-weight: 700; }
 .wa-agent-checklist small { overflow-wrap: anywhere; color: #87958c; font-size: 8px; line-height: 1.4; }
 .wa-agent-status-note { margin: 0; color: #718178; font-size: 8px; line-height: 1.5; }
-.wa-agent-status-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wa-agent-status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wa-test-progress { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 7px 10px; border-radius: 8px; background: #f6edcf; border: 1px solid #e8d9a8; color: #6b5a1f; font-size: 8px; line-height: 1.4; }
+.wa-test-progress strong { overflow-wrap: anywhere; font-size: 8px; }
 .wa-agent-test-result { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px; border-radius: 9px; font-size: 9px; line-height: 1.5; }
 .wa-agent-test-result > span { display: flex; min-width: 0; flex-direction: column; gap: 1px; }
 .wa-agent-test-result strong { font-size: 9px; }

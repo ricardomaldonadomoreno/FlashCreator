@@ -690,22 +690,38 @@ export function registerApiRoutes(app: Express) {
     const startedAt = Date.now();
     try {
       const apiKey = decryptSecret(provider.encrypted_api_key);
-      const call = provider.provider === "openrouter"
-        ? await resolveOpenRouterCall(provider, apiKey)
-        : { model: provider.model, fallbackModels: [] as string[] };
+      // Test de UN solo modelo por petición: el front manda el candidato
+      // (en automático, el siguiente gratuito fresco; en manual, el fijo).
+      // Nunca se prueba una lista aquí: un fallo = una respuesta, y el
+      // front decide el siguiente tras registrarlo en Supabase.
+      const automatic = isAutomaticFreeChain(provider);
+      let modelToTest = provider.model ?? "";
+      if (automatic) {
+        const requested = asText(req.body?.model, 256);
+        const catalog = await fetchOpenRouterCatalog(apiKey);
+        const freeModels = catalog ? selectDynamicFreeChatModels(catalog, []) : [];
+        if (requested && freeModels.includes(requested)) modelToTest = requested;
+        else if (freeModels.length > 0) modelToTest = freeModels[0];
+        if (!modelToTest) return jsonError(res, 502, "No hay modelos gratuitos disponibles en la lista fresca de OpenRouter.");
+        // Indexado temporal: el candidato queda registrado en Supabase
+        // ANTES de probarlo; si falla, el front registra el siguiente.
+        const { error: saveError } = await auth.db.from("agent_providers").update({ model: modelToTest }).eq("owner_id", auth.id).eq("is_active", true);
+        if (saveError) return jsonError(res, 500, "No se pudo registrar el modelo de prueba en Supabase.");
+        provider.model = modelToTest;
+      }
       const { response, result, model: modelUsed } = await requestProvider(provider.provider, apiKey, {
         temperature: 0,
         messages: [
           { role: "system", content: "Responde únicamente con la palabra: OK" },
           { role: "user", content: "Confirma que la conexión funciona respondiendo únicamente: OK" },
         ],
-      }, call.model, provider.base_url, call.fallbackModels, isAutomaticFreeChain(provider));
+      }, modelToTest, provider.base_url, [], false);
       const latencyMs = Date.now() - startedAt;
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const reply = result.choices?.[0]?.message?.content;
       if (typeof reply !== "string" || !reply.trim()) return jsonError(res, 502, "El proveedor respondió, pero sin contenido legible. Revisa el modelo seleccionado.");
-      await rememberWorkingFreeModel(auth.db, auth.id, provider, modelUsed || call.model);
-      return res.json({ ok: true, provider: provider.provider, label: provider.label, modelUsed: modelUsed || call.model, latencyMs, reply: reply.trim().slice(0, 120) });
+      await rememberWorkingFreeModel(auth.db, auth.id, provider, modelUsed || modelToTest);
+      return res.json({ ok: true, provider: provider.provider, label: provider.label, modelUsed: modelUsed || modelToTest, latencyMs, reply: reply.trim().slice(0, 120) });
     } catch {
       return jsonError(res, 502, "No se pudo contactar el proveedor o descifrar la clave. Revisa la API key y el modelo.");
     }
