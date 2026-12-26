@@ -169,6 +169,31 @@ function sleepMs(ms: number): Promise<void> {
 const OPENROUTER_MODEL_TIMEOUT_MS = 20_000;
 
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false) {
+  // ponytail: en modo automatico, si la lista fresca se agota sin exito se actualiza el catalogo y se repite UNA vez antes de rendirse. Los proveedores gratuitos se liberan en segundos; rendirse en la primera pasada con una lista corta/saturada es justo el fallo reportado. Manual no repite.
+  const maxPasses = automaticFreeChain ? 2 : 1;
+  let lastAttempt: any = null;
+  for (let pass = 1; pass <= maxPasses; pass++) {
+    let chainModel = preferredModel;
+    let chainFallbacks = fallbackModels;
+    if (pass > 1) {
+      const fresh = await resolveOpenRouterCall({ provider: "openrouter", model: "", fallback_models: [], fallback_free_only: true }, apiKey);
+      chainModel = fresh.model;
+      chainFallbacks = fresh.fallbackModels;
+      if (!chainModel) break;
+    }
+    const attempt = await tryOpenRouterChain(apiKey, payload, chainModel, chainFallbacks, automaticFreeChain, pass);
+    lastAttempt = attempt;
+    if (attempt.response?.ok && typeof attempt.result?.choices?.[0]?.message?.content === "string" && attempt.result.choices[0].message.content.trim()) return attempt;
+    if (pass < maxPasses) {
+      if (automaticFreeChain) console.info(`[openrouter:auto] pasada ${pass} agotada sin modelo valido; actualizando lista fresca y repitiendo`);
+      await sleepMs(3000);
+    }
+  }
+  if (lastAttempt) return lastAttempt;
+  return { response: new Response(JSON.stringify({ error: { message: "No hay modelos gratuitos disponibles en la lista fresca de OpenRouter." } }), { status: 502, headers: { "Content-Type": "application/json" } }), result: { error: { message: "No hay modelos gratuitos disponibles en la lista fresca de OpenRouter." } }, model: "", usedFallback: false };
+}
+
+async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false, pass = 1) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
   // Sin corte artificial: la cadena es la lista completa que manda
   // OpenRouter y cada candidato solo se prueba si el anterior falló por

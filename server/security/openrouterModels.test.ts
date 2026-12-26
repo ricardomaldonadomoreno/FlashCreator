@@ -76,11 +76,10 @@ describe("OpenRouter text chat model filtering", () => {
     const chain = selectDynamicFreeChatModels(catalog, []);
     expect(chain).not.toContain("vendor/paid");
     expect(chain).not.toContain("vendor/per-request");
-    // Sin exclusión por metadatos de herramientas: un gratuito «toolcall»
-    // que responde chat normal entra en la cadena fresca tal como lo manda
-    // OpenRouter. Si no sirviera para chat, el salto automático lo descarta
-    // en vivo; la app no lo veta de antemano.
-    expect(chain).toContain("vendor/tool-only");
+    // Los tool-only puros (solo tools/tool_choice, sin parámetros de chat)
+    // no entran en la cadena automática: no pueden responder un chat
+    // normal y quemarían el primer intento.
+    expect(chain).not.toContain("vendor/tool-only");
     expect(chain).not.toContain("vendor/image-only");
     expect(chain).toContain("vendor/free-a");
     expect(chain).toContain("vendor/free-b");
@@ -89,7 +88,6 @@ describe("OpenRouter text chat model filtering", () => {
     // que OpenRouter manda el catálogo (free-b llegó antes que free-a en
     // esta prueba, aunque free-a tenga más contexto). Ningún modelo va
     // primero o último por decisión nuestra.
-    expect(chain.indexOf("vendor/tool-only")).toBeLessThan(chain.indexOf("vendor/free-b"));
     expect(chain.indexOf("vendor/free-b")).toBeLessThan(chain.indexOf("vendor/free-a"));
     expect(chain.indexOf("vendor/free-a")).toBeLessThan(chain.indexOf("vendor/multi-free"));
 
@@ -103,8 +101,8 @@ describe("OpenRouter text chat model filtering", () => {
     expect(withRouter).toContain("vendor/free-a");
     expect(selectDynamicFreeChatModels(catalog, ["vendor/free-a"])).not.toContain("vendor/free-a");
     // Sin tope fijado por la app: la cadena incluye TODOS los gratuitos
-    // aptos que manda OpenRouter; el tamaño lo define el proveedor.
-    expect(chain).toHaveLength(4);
+    // aptos para chat que manda OpenRouter; el tamaño lo define el proveedor.
+    expect(chain).toHaveLength(3);
     const bigCatalog = Array.from({ length: 40 }, (_item, index) => chat(`vendor/free-${index}`));
     expect(selectDynamicFreeChatModels(bigCatalog, [])).toHaveLength(40);
   });
