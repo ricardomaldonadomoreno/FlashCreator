@@ -73,15 +73,15 @@ function providerErrorMessage(result: any, status: number): string {
   return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
 }
 
-// Catálogo de OpenRouter con caché breve por proceso: el listado rota a
-// diario, así que se refresca seguido pero no en cada mensaje.
-const OPENROUTER_CATALOG_TTL_MS = 5 * 60 * 1000;
+// Catálogo de OpenRouter SIN caché de tiempo: cada resolución pide la
+// lista vigente, porque OpenRouter la rota sin avisar (día, usuario,
+// región) y cualquier ventana fijada por la app sirve modelos muertos.
+// Solo se comparte la petición en curso entre llamadas simultáneas.
 let openRouterCatalogCache: { models: any[]; expiresAt: number } | null = null;
 let openRouterCatalogPromise: Promise<any[] | null> | null = null;
 
 async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
-  const now = Date.now();
-  if (openRouterCatalogCache && openRouterCatalogCache.expiresAt > now) return openRouterCatalogCache.models;
+  if (openRouterCatalogCache) return openRouterCatalogCache.models;
   if (!openRouterCatalogPromise) {
     openRouterCatalogPromise = (async () => {
       try {
@@ -89,7 +89,7 @@ async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
         const result: any = await response.json().catch(() => ({}));
         if (!response.ok || !Array.isArray(result.data)) return null;
         const models = result.data.filter(isTextOnlyChatModel);
-        openRouterCatalogCache = { models, expiresAt: Date.now() + OPENROUTER_CATALOG_TTL_MS };
+        openRouterCatalogCache = { models, expiresAt: Number.POSITIVE_INFINITY };
         return models;
       } catch {
         return null;
@@ -104,8 +104,8 @@ async function fetchOpenRouterCatalog(apiKey: string): Promise<any[] | null> {
 /**
  * OpenRouter rota sus modelos gratuitos sin avisar (día, usuario, región).
  * Cuando una llamada salta de modelo por un fallo de cuota/disponibilidad,
- * la lista en caché puede ya estar vieja: se invalida para que la próxima
- * resolución vuelva a pedir el catálogo vigente en vez de esperar el TTL.
+ * la lista en memoria puede ya estar vieja: se invalida para que la
+ * próxima resolución vuelva a pedir el catálogo vigente de OpenRouter.
  */
 function invalidateOpenRouterCatalog() {
   openRouterCatalogCache = null;
@@ -145,13 +145,13 @@ async function readStreamingResponse(response: Response): Promise<any> {
 
 async function requestOpenRouter(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = []) {
   const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
-  // Sin corte artificial: la cadena dinámica ya viene acotada (24) y cada
-  // candidato solo se prueba si el anterior falló por cuota/disponibilidad.
-  // No-streaming primero: varios modelos gratuitos rechazan streaming con
-  // 429 «Provider returned error» aunque sí responden sin streaming, y eso
-  // quemaba la cadena entera antes de llegar a un modelo que funciona.
+  // Sin corte artificial: la cadena es la lista completa que manda
+  // OpenRouter y cada candidato solo se prueba si el anterior falló por
+  // cuota/disponibilidad. Una sola petición por modelo, sin streaming:
+  // varios gratuitos rechazan streaming con 429 «Provider returned error»
+  // aunque sí responden sin streaming, y reintentar en streaming solo
+  // quemaba tiempo y cuota antes de saltar al siguiente modelo.
   const candidates = [preferredModel, ...fallbackModels.filter((model, index) => model && model !== preferredModel && fallbackModels.indexOf(model) === index)];
-  const attempts: Array<{ stream: boolean }> = [{ stream: false }, { stream: true }];
   let lastResponse: any = null;
   let lastResult: any = null;
   let lastModel = candidates[0] ?? preferredModel;
@@ -159,47 +159,43 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
   let accountBlocked = false;
   for (let index = 0; index < candidates.length; index++) {
     const model = candidates[index];
-    for (let attempt = 0; attempt < attempts.length; attempt++) {
-      const { stream } = attempts[attempt];
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ ...payload, model, stream, provider: { allow_fallbacks: true, require_parameters: false } }),
-      });
-      const result: any = await readStreamingResponse(response);
-      const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
-      lastResponse = response;
-      lastResult = result;
-      lastModel = model;
-      if (response.status === 429) {
-        rateLimitedModelIds.add(model);
-        if (/insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(detail)) accountBlocked = true;
-      }
-      // Un modelo del catálogo puede declarar salida de texto pero OpenRouter
-      // lo rechaza por modalidad (audio u otra) al generar: no es apto para
-      // este chat, así que se salta al siguiente modelo gratuito de la
-      // cadena en vez de cortar con el error del primer modelo.
-      if (response.status === 400 && detail.includes("modalit")) {
-        invalidateOpenRouterCatalog();
-        if (index < candidates.length - 1) break;
-        result.error.message = `El modelo activo (${model}) no es apto para este chat de texto por su modalidad de salida. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
-        return { response, result, model, usedFallback: index > 0 };
-      }
-      if (response.ok) {
-        // Algunos modelos gratuitos responden 200 pero sin texto (p. ej.
-        // solo razonamiento en streaming): no cortar la cadena, seguir
-        // con el siguiente modelo gratuito disponible.
-        const content = result?.choices?.[0]?.message?.content;
-        if (typeof content === "string" && content.trim()) return { response, result, model, usedFallback: index > 0 };
-        if (index < candidates.length - 1 || attempt === 0) continue;
-        return { response, result, model, usedFallback: index > 0 };
-      }
-      if (!shouldTryNextModel(response.status, result)) return { response, result, model, usedFallback: index > 0 };
-      // Hubo un fallo que hace saltar al siguiente modelo: la lista que
-      // traíamos puede estar rotada. Se invalida la caché para que la
-      // próxima llamada consulte el catálogo fresco de OpenRouter.
-      invalidateOpenRouterCatalog();
+    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...payload, model, stream: false, provider: { allow_fallbacks: true, require_parameters: false } }),
+    });
+    const result: any = await readStreamingResponse(response);
+    const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
+    lastResponse = response;
+    lastResult = result;
+    lastModel = model;
+    if (response.status === 429) {
+      rateLimitedModelIds.add(model);
+      if (/insufficient credits|insufficient balance|account.{0,30}(?:credit|budget|quota|limit)|(?:credit|budget|quota|limit).{0,30}account|billing|invalid api key|invalid.{0,20}key|unauthorized|authentication/.test(detail)) accountBlocked = true;
     }
+    // Un modelo del catálogo puede declarar salida de texto pero OpenRouter
+    // lo rechaza por modalidad (audio u otra) al generar: no es apto para
+    // este chat, así que se salta al siguiente modelo gratuito de la
+    // cadena en vez de cortar con el error del primer modelo.
+    if (response.status === 400 && detail.includes("modalit")) {
+      invalidateOpenRouterCatalog();
+      if (index < candidates.length - 1) continue;
+      result.error.message = `El modelo activo (${model}) no es apto para este chat de texto por su modalidad de salida. Ve a Ajustes y selecciona un modelo de chat con salida de texto.`;
+      return { response, result, model, usedFallback: index > 0 };
+    }
+    if (response.ok) {
+      // Algunos modelos gratuitos responden 200 pero sin texto: no cortar
+      // la cadena, seguir con el siguiente modelo gratuito disponible.
+      const content = result?.choices?.[0]?.message?.content;
+      if (typeof content === "string" && content.trim()) return { response, result, model, usedFallback: index > 0 };
+      if (index < candidates.length - 1) continue;
+      return { response, result, model, usedFallback: index > 0 };
+    }
+    if (!shouldTryNextModel(response.status, result)) return { response, result, model, usedFallback: index > 0 };
+    // Hubo un fallo que hace saltar al siguiente modelo: la lista que
+    // traíamos puede estar rotada. Se invalida para que la próxima
+    // llamada consulte el catálogo fresco de OpenRouter.
+    invalidateOpenRouterCatalog();
   }
   const lastDetail = typeof lastResult?.error?.message === "string" ? lastResult.error.message.trim() : "";
   const emptyReply = lastResponse?.ok && !(typeof lastResult?.choices?.[0]?.message?.content === "string" && lastResult.choices[0].message.content.trim());
@@ -259,7 +255,9 @@ async function requestProvider(provider: string, apiKey: string, payload: Record
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: payload.max_tokens ?? 700, temperature: payload.temperature, ...(system ? { system } : {}), messages: messages.filter((item: any) => item.role !== "system") }),
+      // Anthropic exige max_tokens en su API: se incluye solo si el payload
+      // lo trae, sin inventar ningún número fijo desde esta app.
+      body: JSON.stringify({ model, ...(typeof payload.max_tokens === "number" ? { max_tokens: payload.max_tokens } : {}), temperature: payload.temperature, ...(system ? { system } : {}), messages: messages.filter((item: any) => item.role !== "system") }),
     });
     const raw: any = await response.json().catch(() => ({}));
     const text = Array.isArray(raw.content) ? raw.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n") : "";
