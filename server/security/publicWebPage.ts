@@ -57,6 +57,11 @@ async function download(url: URL): Promise<DownloadedPage> {
 }
 
 export async function readPublicWebPage(value: string): Promise<{ url: string; text: string }> {
+  const page = await fetchReadablePage(value);
+  return { url: page.url, text: page.text };
+}
+
+async function fetchReadablePage(value: string): Promise<{ url: string; text: string; html: string }> {
   let current = validatePublicWebPageUrl(value);
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
     const response = await download(current);
@@ -69,9 +74,79 @@ export async function readPublicWebPage(value: string): Promise<{ url: string; t
     if (response.status < 200 || response.status >= 300) throw new Error(`No se pudo leer el enlace (HTTP ${response.status}).`);
     const contentType = String(response.headers["content-type"] ?? "").toLowerCase();
     if (!contentType.includes("text/html") && !contentType.includes("text/plain")) throw new Error("El enlace no contiene una página HTML o texto legible.");
-    return { url: current.toString(), text: extractReadableText(response.body.toString("utf8"), contentType).slice(0, 18_000) };
+    const html = response.body.toString("utf8");
+    return { url: current.toString(), text: extractReadableText(html, contentType), html };
   }
   throw new Error("No se pudo leer el enlace.");
+}
+
+const NON_PAGE_SUFFIXES = /\.(png|jpe?g|gif|svg|webp|ico|css|js|pdf|zip|mp[34]|mov)(\?.*)?$/i;
+
+export function extractInternalLinks(content: string, baseUrl: string): string[] {
+  let base: URL;
+  try { base = new URL(baseUrl); } catch { return []; }
+  const seen = new Set<string>();
+  const links: string[] = [];
+  const pattern = /href\s*=\s*["']([^"']+)["']/gi;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(content)) !== null) {
+    const rawHref = decodeEntities(match[1]).trim();
+    if (!rawHref || rawHref.startsWith("#") || /^(javascript|mailto|tel|data):/i.test(rawHref)) continue;
+    let resolved: URL;
+    try { resolved = new URL(rawHref, base); } catch { continue; }
+    resolved.hash = "";
+    if (resolved.hostname.toLowerCase() !== base.hostname.toLowerCase()) continue;
+    if (NON_PAGE_SUFFIXES.test(resolved.pathname)) continue;
+    if (resolved.pathname.includes("/_/") || /\/(login|signin|sign-in|accounts?|logout)(\/|$)/i.test(resolved.pathname)) continue;
+    let validated: URL;
+    try { validated = validatePublicWebPageUrl(resolved.toString()); } catch { continue; }
+    const href = validated.toString();
+    if (seen.has(href)) continue;
+    seen.add(href);
+    links.push(href);
+  }
+  return links;
+}
+
+function subpagePriority(url: string, baseUrl: string): number {
+  let score = 0;
+  try {
+    const path = decodeURIComponent(new URL(url).pathname).toLowerCase();
+    const basePath = decodeURIComponent(new URL(baseUrl).pathname).toLowerCase().replace(/\/$/, "");
+    const extra = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
+    const segments = extra.split("/").filter(Boolean);
+    score += segments.length * 3;
+    if (/(curso|product|producto|tienda|shop|catalog|cat[aá]logo|servicio|programa|clase|precio|price|comprar|buy|plan|membres)/.test(extra)) score += 10;
+    if (/(contact|about|acerca|inicio|home|blog|politica|privacy|terminos|faq|pregunta)/.test(extra)) score -= 4;
+    if (segments.length === 0) score -= 20;
+  } catch { score -= 20; }
+  return score;
+}
+
+export async function readPublicWebPageWithSubpages(value: string, options: { maxSubpages?: number; maxChars?: number } = {}): Promise<{ url: string; text: string; subpagesVisited: string[] }> {
+  const maxSubpages = Math.min(6, Math.max(0, options.maxSubpages ?? 4));
+  const maxChars = options.maxChars ?? 18_000;
+  const first = await fetchReadablePage(value);
+  const parts = [first.text];
+  const subpagesVisited: string[] = [];
+  if (maxSubpages > 0) {
+    const candidates = extractInternalLinks(first.html, first.url)
+      .filter(link => link !== first.url)
+      .map((link, index) => ({ link, index, score: subpagePriority(link, first.url) }))
+      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .slice(0, maxSubpages)
+      .map(entry => entry.link);
+    for (const link of candidates) {
+      if (parts.join("\n\n").length >= maxChars) break;
+      try {
+        const sub = await fetchReadablePage(link);
+        if (sub.text.trim().length < 80) continue;
+        subpagesVisited.push(sub.url);
+        parts.push(`--- Página: ${sub.url} ---\n${sub.text}`);
+      } catch { /* una subpágina ilegible no invalida la página principal */ }
+    }
+  }
+  return { url: first.url, text: parts.join("\n\n").slice(0, maxChars), subpagesVisited };
 }
 
 export function extractReadableText(content: string, contentType = "text/html"): string {

@@ -1,18 +1,19 @@
 import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Check, ChevronDown, CircleAlert, Link as LinkIcon, Save, Sparkles, Trash2 } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, FileUp, Link as LinkIcon, Save, Sparkles, Trash2 } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 import AgentSkillsEditor from "@/components/AgentSkillsEditor";
 
 type Product = { id?: string; position: number; title: string; keywords: string; description: string; price: string; currency: string; productType: string; webUrl: string; availability: string; extraDetails: string; isActive: boolean; updatedAt?: string };
-type ProductSuggestion = Omit<Product, "id" | "position" | "webUrl" | "isActive" | "updatedAt">;
-type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; sourceUrl: string | null; modelUsed?: string; usedFallback?: boolean };
+type ProductSuggestion = Omit<Product, "id" | "position" | "isActive" | "updatedAt">;
+type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; sourceUrl: string | null; sourceLabel?: string | null; pagesVisited?: string[]; modelUsed?: string; usedFallback?: boolean };
 type ConfigResponse = { agentInstructions: string; generalKnowledge: string; updatedAt: string | null; products: Product[] };
 const blankProduct = (position: number): Product => ({ position, title: "", keywords: "", description: "", price: "", currency: "USD", productType: "Producto", webUrl: "", availability: "", extraDetails: "", isActive: true });
 const productContent = (product: Product) => JSON.stringify([product.title, product.keywords, product.description, product.price, product.currency, product.productType, product.webUrl, product.availability, product.extraDetails, product.isActive]);
 const generalContent = (instructions: string, generalKnowledge: string) => JSON.stringify([instructions, generalKnowledge]);
+const IMPORT_TEXT_LIMIT = 30_000;
 
 export default function AgentKnowledge() {
   const [instructions, setInstructions] = useState("");
@@ -29,6 +30,7 @@ export default function AgentKnowledge() {
   const [importOpen, setImportOpen] = useState(false);
   const [importSource, setImportSource] = useState("");
   const [importLoading, setImportLoading] = useState(false);
+  const [importFileBusy, setImportFileBusy] = useState(false);
   const [importProposal, setImportProposal] = useState<ImportProposal | null>(null);
   const [includeGeneralSuggestion, setIncludeGeneralSuggestion] = useState(true);
   const [includeProductSuggestions, setIncludeProductSuggestions] = useState<boolean[]>([]);
@@ -52,20 +54,42 @@ export default function AgentKnowledge() {
   const configuredCount = products.filter(product => product.title.trim()).length;
   const freeProductPositions = products.filter(product => !product.title.trim() && !savedProducts.find(saved => saved.position === product.position)?.id).map(product => product.position);
 
+  const requestImportProposal = async (source: string, sourceLabel = "") => {
+    const proposal = await apiRequest<ImportProposal>("/api/agent-knowledge/import", { method: "POST", body: JSON.stringify({ source, sourceLabel }) });
+    setImportProposal(proposal);
+    setIncludeGeneralSuggestion(Boolean(proposal.generalKnowledge.trim()));
+    setIncludeProductSuggestions(proposal.products.map((_, index) => index < freeProductPositions.length));
+    if (proposal.usedFallback) toast.info("Análisis completado con un modelo de respaldo", { description: proposal.modelUsed ?? "El proveedor pasó al siguiente modelo configurado." });
+    return proposal;
+  };
+
   const generateImportProposal = async () => {
-    if (!importSource.trim() || importLoading) return;
+    if (!importSource.trim() || importLoading || importFileBusy) return;
     setImportLoading(true);
     setImportProposal(null);
     try {
-      const proposal = await apiRequest<ImportProposal>("/api/agent-knowledge/import", { method: "POST", body: JSON.stringify({ source: importSource.trim() }) });
-      setImportProposal(proposal);
-      setIncludeGeneralSuggestion(Boolean(proposal.generalKnowledge.trim()));
-      setIncludeProductSuggestions(proposal.products.map((_, index) => index < freeProductPositions.length));
-      if (proposal.usedFallback) toast.info("Análisis completado con un modelo de respaldo", { description: proposal.modelUsed ?? "OpenRouter pasó al siguiente modelo configurado." });
+      await requestImportProposal(importSource.trim());
     } catch (error) {
       toast.error("No se pudo preparar la información", { description: error instanceof Error ? error.message : "Revisa el enlace o intenta con texto copiado." });
     } finally {
       setImportLoading(false);
+    }
+  };
+
+  const importTextFile = async (file: File | undefined) => {
+    if (!file || importFileBusy || importLoading) return;
+    setImportFileBusy(true);
+    setImportProposal(null);
+    try {
+      const text = await file.text();
+      if (!text.trim()) throw new Error("El archivo está vacío.");
+      if (text.length > IMPORT_TEXT_LIMIT) throw new Error(`El archivo supera los ${IMPORT_TEXT_LIMIT.toLocaleString("es")} caracteres permitidos. Resume su contenido o pega aquí solo la parte relevante.`);
+      await requestImportProposal(text.trim(), `Archivo: ${file.name}`);
+      toast.success("Archivo analizado", { description: "Revisa el borrador y aplica solo lo que quieras conservar." });
+    } catch (error) {
+      toast.error("No se pudo analizar el archivo", { description: error instanceof Error ? error.message : "Prueba con un archivo .txt o .md legible." });
+    } finally {
+      setImportFileBusy(false);
     }
   };
 
@@ -81,7 +105,7 @@ export default function AgentKnowledge() {
     const selected = importProposal.products.map((product, index) => ({ product, index })).filter(({ index }) => includeProductSuggestions[index]).slice(0, positions.length);
     if (selected.length) {
       setProducts(current => {
-        const drafts = new Map(selected.map(({ product }, index) => [positions[index], { ...blankProduct(positions[index]), ...product, webUrl: "", isActive: true }]));
+        const drafts = new Map(selected.map(({ product }, index) => [positions[index], { ...blankProduct(positions[index]), ...product, isActive: true }]));
         return current.map(product => drafts.get(product.position) ?? product);
       });
       setExpandedPosition(positions[selected.length - 1] ?? null);
@@ -189,10 +213,11 @@ export default function AgentKnowledge() {
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-knowledge-title">Sobre tu negocio</h3><p>Información factual que el agente puede usar para responder preguntas.</p></div></div>
       <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></div>
       {importOpen && <div className="wa-knowledge-importer">
-        <label className="wa-form-field"><span className="wa-field-label">Enlace público o texto del negocio</span><textarea maxLength={30000} value={importSource} onChange={event => setImportSource(event.target.value)} placeholder="Pega una URL pública (https://…) o copia aquí la información del negocio." rows={4} /><span className="wa-knowledge-example">Usaremos el proveedor de IA que tienes conectado. La página debe ser pública y accesible sin iniciar sesión.</span></label>
-        <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void generateImportProposal()} disabled={importLoading || !importSource.trim() || !supabase}><Sparkles size={14} /> {importLoading ? "Analizando información…" : "Preparar sugerencias"}</button></div>
+        <label className="wa-form-field"><span className="wa-field-label">Enlace público, texto o archivo del negocio</span><textarea maxLength={30000} value={importSource} onChange={event => setImportSource(event.target.value)} placeholder="Pega una URL pública (https://…) o copia aquí la información del negocio." rows={4} /><span className="wa-knowledge-example">Si pegas la página principal de tu sitio, también revisamos sus subpáginas del mismo sitio para detectar productos. La página debe ser pública y accesible sin iniciar sesión. También puedes subir un archivo .txt o .md.</span></label>
+        <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void generateImportProposal()} disabled={importLoading || importFileBusy || !importSource.trim() || !supabase}><Sparkles size={14} /> {importLoading ? "Analizando información…" : "Preparar sugerencias"}</button><label className={`wa-secondary-button ${importFileBusy || importLoading || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {importFileBusy ? "Analizando archivo…" : "Subir archivo .txt o .md"}<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden disabled={importFileBusy || importLoading || !supabase} onChange={event => { void importTextFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label></div>
         {importProposal && <div className="wa-knowledge-import-preview" aria-live="polite">
-          <div className="wa-knowledge-import-preview-heading"><strong>Revisa lo encontrado antes de aplicarlo</strong><span>{importProposal.sourceUrl ? `Fuente: ${importProposal.sourceUrl}` : "Fuente: texto pegado"}</span></div>
+          <div className="wa-knowledge-import-preview-heading"><strong>Revisa lo encontrado antes de aplicarlo</strong><span>{importProposal.sourceUrl ? `Fuente: ${importProposal.sourceUrl}` : importProposal.sourceLabel ? `Fuente: ${importProposal.sourceLabel}` : "Fuente: texto pegado"}</span></div>
+          {importProposal.pagesVisited && importProposal.pagesVisited.length > 0 && <p className="wa-knowledge-example">También se revisaron {importProposal.pagesVisited.length} subpágina{importProposal.pagesVisited.length === 1 ? "" : "s"} del mismo sitio: {importProposal.pagesVisited.join(" · ")}</p>}
           {importProposal.generalKnowledge && <label className="wa-knowledge-import-choice"><input type="checkbox" checked={includeGeneralSuggestion} onChange={event => setIncludeGeneralSuggestion(event.target.checked)} /><span>Incluir en “Sobre tu negocio”</span></label>}
           {importProposal.generalKnowledge ? <textarea className="wa-knowledge-import-general" maxLength={12000} value={importProposal.generalKnowledge} onChange={event => setImportProposal(current => current ? { ...current, generalKnowledge: event.target.value } : current)} rows={5} /> : <p className="wa-knowledge-import-empty">No se encontraron datos generales claros. Puedes probar pegando más información.</p>}
           {importProposal.products.length > 0 && <div className="wa-knowledge-import-products"><strong>Productos o servicios detectados</strong>{importProposal.products.map((product, index) => <label className={`wa-knowledge-import-product ${!freeProductPositions[index] ? "is-unavailable" : ""}`} key={`${product.title}-${index}`}><input type="checkbox" checked={Boolean(includeProductSuggestions[index])} disabled={!freeProductPositions[index]} onChange={event => setIncludeProductSuggestions(current => current.map((selected, item) => item === index ? event.target.checked : selected))} /><span><b>{product.title}</b><small>{[product.productType, product.price && `${product.price} ${product.currency}`].filter(Boolean).join(" · ") || product.description}</small>{!freeProductPositions[index] && <em>No hay espacio libre; no se sobrescribirán productos guardados.</em>}</span></label>)}</div>}
