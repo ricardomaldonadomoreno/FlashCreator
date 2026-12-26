@@ -17,6 +17,7 @@
     { "source": "/ajustes/conocimiento", "destination": "/index.html" },
     { "source": "/prueba-agente", "destination": "/index.html" },
     { "source": "/probaragente", "destination": "/index.html" },
+    { "source": "/probar-agente", "destination": "/index.html" },
     { "source": "/chat-web", "destination": "/index.html" },
     { "source": "/chat/:slug", "destination": "/index.html" }
   ]
