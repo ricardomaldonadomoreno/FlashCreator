@@ -184,25 +184,19 @@ export default function AgentKnowledge() {
       <button type="button" className="wa-secondary-button" aria-pressed={freeMode} onClick={() => setFreeMode(active => !active)}>{freeMode ? "Modo modelos free activado" : "Estoy usando modelos free"}</button>
     </div>
 
-    {freeMode && <section className="wa-knowledge-section" aria-labelledby="free-mode-guide-title">
-      <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">★</span><div><h3 id="free-mode-guide-title">Empieza aquí: crea los datos con otro agente</h3><p>Sin gastar tu modelo gratuito. Importar un archivo ya hecho no necesita el modelo fijo.</p></div></div>
-      <ol className="wa-knowledge-example">
-        <li>Abre <strong>Habilidades del agente</strong> abajo y pulsa <strong>“Crear con otro agente”</strong>.</li>
-        <li>Escribe el tema, copia el prompt y pégalo en tu agente externo (ChatGPT, Claude, Copilot, etc.).</li>
-        <li>Pide la respuesta como archivo Markdown <code>.md</code> y guárdala.</li>
-        <li>Vuelve aquí, impórtala con <strong>“Importar .md”</strong> o desde un repo público de GitHub, revísala como borrador y guarda.</li>
-      </ol>
-      <p className="wa-knowledge-example">En este modo el importador interno está oculto para simplificar la página. Si cambias a un modelo de pago, pulsa de nuevo “Modo modelos free activado” para volver a verlo.</p>
-    </section>}
+    {freeMode && <div className="wa-knowledge-inline-note" role="status">
+      <CircleAlert size={15} />
+      <span><strong>Modo modelos free:</strong> la primera sección se abrió con las instrucciones “Crear con otro agente” y la lista de habilidades. Sin gastar tu modelo gratuito; importar un archivo ya hecho no necesita el modelo fijo. <a href="#business-library-title">Ir a la biblioteca (Datos del negocio)</a></span>
+    </div>}
 
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
 
     <section className="wa-knowledge-section" aria-labelledby="agent-skills-section-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">01</span><div><h3 id="agent-skills-section-title">Habilidades del agente</h3><p>Reglas fijas de comportamiento con las que opera el agente. No son los datos de tu negocio.</p></div></div>
-      <AgentSkillsEditor reloadKey={skillsReloadKey} />
+      <AgentSkillsEditor reloadKey={skillsReloadKey} autoOpenExternalGuide={freeMode} />
     </section>
 
-    <section className="wa-knowledge-section" aria-labelledby="business-library-title">
+    <section className="wa-knowledge-section" id="business-library" aria-labelledby="business-library-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-library-title">Datos del negocio</h3><p>La biblioteca de lo que tu negocio vende y ofrece. Se crea desde “Completar con información” como fichas por tema, incluidos productos, y el agente las carga solo cuando el cliente pregunta por ese tema.</p></div></div>
       {!freeMode && <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></div>}
       {freeMode && <p className="wa-knowledge-example">Modo modelos free: usa primero las instrucciones de arriba y la guía “Crear con otro agente” de Habilidades. Las fichas ya creadas se muestran abajo.</p>}

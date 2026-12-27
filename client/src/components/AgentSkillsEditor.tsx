@@ -61,7 +61,7 @@ Escribe aquí las reglas completas de comportamiento: objetivo, pasos, tono, qu�
 
 Reglas: genérica y editable por cualquier negocio; sin datos inventados; si necesito un dato del negocio, déjalo como [CORCHETE] para completarlo. Nada de texto fuera del Markdown.`;
 
-export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: number }) {
+export default function AgentSkillsEditor({ reloadKey = 0, autoOpenExternalGuide = false }: { reloadKey?: number; autoOpenExternalGuide?: boolean }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [savedSkills, setSavedSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase));
@@ -80,6 +80,13 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   const [externalGuideOpen, setExternalGuideOpen] = useState(false);
   const [externalTopic, setExternalTopic] = useState("");
   const [promptCopied, setPromptCopied] = useState(false);
+
+  useEffect(() => {
+    if (autoOpenExternalGuide) {
+      setSectionOpen(true);
+      setExternalGuideOpen(true);
+    }
+  }, [autoOpenExternalGuide]);
 
   useEffect(() => {
     if (!supabase) return;
