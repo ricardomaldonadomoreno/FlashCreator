@@ -177,6 +177,11 @@ export default function AgentKnowledge() {
       <span className="wa-knowledge-status-count">{businessCards.length} ficha{businessCards.length === 1 ? "" : "s"} del negocio</span>
     </div>
 
+    <div className="wa-knowledge-inline-note" role="status">
+      <CircleAlert size={15} />
+      <span><strong>Recomendado por límites de OpenRouter:</strong> los modelos gratuitos tienen límites diarios y de velocidad, por eso se recomienda crear todos los datos con ayuda de agentes externos. Usa la guía <strong>“Crear con otro agente”</strong> de Habilidades para preparar los archivos Markdown y luego impórtalos aquí; el agente interno queda como respaldo para textos cortos.</span>
+    </div>
+
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
 
     <section className="wa-knowledge-section" aria-labelledby="agent-skills-section-title">
