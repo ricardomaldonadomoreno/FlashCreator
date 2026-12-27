@@ -539,21 +539,36 @@ function buildAgentSystemPrompt(options: { intro: string; skills: AgentSkill[]; 
 
 type AgentReplyResult = { reply: string; modelUsed: string; usedFallback: boolean; skillsUsed: string[]; estimatedSkillTokens: number; estimatedFullSkillTokens: number };
 
-async function generateAgentReply(db: Supabase, ownerId: string, message: string, history: Array<{ role: string; content: string }>): Promise<AgentReplyResult> {
+async function generateAgentReply(db: Supabase, ownerId: string, message: string, history: Array<{ role: string; content: string }>, options: { includeKnowledge?: boolean } = {}) {
   const { data: provider } = await db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,fallback_models,fallback_free_only").eq("owner_id", ownerId).eq("is_active", true).maybeSingle();
   // Conversar no es volver a probar la cadena: el modelo fijo ya quedó
   // guardado en provider.model (lo dejó el ping de Ajustes al responder).
-  // Aquí solo se usa ese modelo con instrucciones/conocimiento/productos
-  // e historial; si todavía no hay ninguno fijo, se pide probarlo en Ajustes.
+  // El chat público y WhatsApp sí usan instrucciones/conocimiento/productos.
+  // /probar-agente pasa includeKnowledge=false: prueba SOLO la conexión
+  // fijada en Ajustes/Agente, con una instrucción breve, sin cargar la base
+  // de conocimiento (miles de caracteres hacían devolver vacío al modelo
+  // gratuito fijo aunque el ping básico de Ajustes sí pasaba).
   if (!provider?.encrypted_api_key || !provider.model) throw new Error("no_provider_configured");
-  const [{ data: config }, { data: products }] = await Promise.all([
-    db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
-    db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),
-  ]);
-  const skills = await loadAgentSkills(db, ownerId);
-  const recentText = history.map(item => item.content).join("\n");
-  const selection = skills.length ? selectSkills(skills, message, recentText) : null;
-  const systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
+  const includeKnowledge = options.includeKnowledge !== false;
+  let skillsUsed: string[] = [];
+  let estimatedSkillTokens = 0;
+  let estimatedFullSkillTokens = 0;
+  let systemPrompt: string;
+  if (includeKnowledge) {
+    const [{ data: config }, { data: products }] = await Promise.all([
+      db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
+      db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),
+    ]);
+    const skills = await loadAgentSkills(db, ownerId);
+    const recentText = history.map(item => item.content).join("\n");
+    const selection = skills.length ? selectSkills(skills, message, recentText) : null;
+    skillsUsed = selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [];
+    estimatedSkillTokens = selection?.estimatedTokens ?? 0;
+    estimatedFullSkillTokens = selection?.estimatedFullTokens ?? 0;
+    systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
+  } else {
+    systemPrompt = "Eres el agente de Im Bot. Responde en español, de forma clara, amable y natural. Esta es una prueba de conexión: no uses conocimiento del negocio. Si falta información, dilo claramente.";
+  }
   const apiKey = decryptSecret(provider.encrypted_api_key);
   // Sin resolveOpenRouterCall ni cadena: el modelo guardado va solo, tal
   // cual quedó fijo tras el ping. Recién si falla al conversar, el ping de
@@ -573,17 +588,17 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   // primer intento tardó, fue timeout/lentitud y no se reintenta. No se
   // cambia el modelo guardado ni se activa ninguna cadena aquí.
   const firstChatMs = Date.now() - chatStartedAt;
-  const firstReply = attempt.result?.choices?.[0]?.message?.content;
-  if (attempt.response.ok && !(typeof firstReply === "string" && firstReply.trim()) && firstChatMs < 15_000) {
+  const firstReply = providerReplyText(attempt.result);
+  if (attempt.response.ok && !firstReply.trim() && firstChatMs < 15_000) {
     const retry = await requestProvider(provider.provider, apiKey, chatPayload, call.model, provider.base_url, call.fallbackModels, false);
-    const retryReply = retry.result?.choices?.[0]?.message?.content;
-    if (retry.response.ok && typeof retryReply === "string" && retryReply.trim()) attempt = retry;
+    const retryReply = providerReplyText(retry.result);
+    if (retry.response.ok && retryReply.trim()) attempt = retry;
   }
   const { response, result, model: modelUsed } = attempt;
   if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
-  const reply = result.choices?.[0]?.message?.content;
-  if (typeof reply !== "string" || !reply.trim()) throw new Error("empty_provider_reply");
-  return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model, skillsUsed: selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [], estimatedSkillTokens: selection?.estimatedTokens ?? 0, estimatedFullSkillTokens: selection?.estimatedFullTokens ?? 0 };
+  const reply = providerReplyText(result);
+  if (!reply.trim()) throw new Error("empty_provider_reply");
+  return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model, skillsUsed, estimatedSkillTokens, estimatedFullSkillTokens };
 }
 
 function parseDate(value: unknown): string {
@@ -1130,7 +1145,9 @@ export function registerApiRoutes(app: Express) {
     const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
     if (!message) return jsonError(res, 400, "Escribe un mensaje para probar el agente.");
     try {
-      const result = await generateAgentReply(auth.db, auth.id, message, history);
+      // /probar-agente NO se conecta a la base de conocimiento: prueba solo
+      // la conexión fijada en Ajustes/Agente. El chat público sí la usa.
+      const result = await generateAgentReply(auth.db, auth.id, message, history, { includeKnowledge: false });
       return res.json(result);
     } catch (error) {
       if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Todavía no hay un modelo fijo funcionando. Pruébalo primero en Ajustes > Agente: el ping deja guardado el modelo que responde.");
