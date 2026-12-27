@@ -85,8 +85,12 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
     if (!supabase) return;
     void apiRequest<{ skills: Skill[]; migrated: boolean }>("/api/agent-skills")
       .then(result => {
-        setSkills(result.skills);
-        setSavedSkills(result.skills);
+        // Las fichas del negocio ("Conocimiento: …") comparten el guardado
+        // pero NO son habilidades: se muestran solo en Datos del negocio.
+        // Aquí quedan únicamente las reglas fijas de comportamiento.
+        const behaviorSkills = result.skills.filter(skill => !/^conocimiento:/i.test(skill.name.trim()));
+        setSkills(behaviorSkills);
+        setSavedSkills(behaviorSkills);
         setMigrated(result.migrated);
         setExpandedId(null);
       })

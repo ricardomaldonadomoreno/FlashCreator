@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, CircleAlert, FileUp, Sparkles } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, FileUp, Sparkles } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
@@ -7,7 +7,7 @@ import AgentSkillsEditor from "@/components/AgentSkillsEditor";
 
 type ProductSuggestion = { title: string; productType: string; keywords: string; description: string; price: string; currency: string; webUrl: string; availability: string; extraDetails: string };
 type KnowledgeSkillSuggestion = { name: string; description: string; content: string; triggers: string; alwaysActive: boolean; isActive: boolean };
-type BusinessCard = { name: string; description: string; triggers: string };
+type BusinessCard = { name: string; description: string; content: string; triggers: string };
 type ImportProposal = { generalKnowledge: string; products: ProductSuggestion[]; knowledgeSkills?: KnowledgeSkillSuggestion[]; sourceUrl: string | null; sourceLabel?: string | null; pagesVisited?: string[]; modelUsed?: string; usedFallback?: boolean };
 type ConfigResponse = { agentInstructions: string; generalKnowledge: string; updatedAt: string | null };
 const IMPORT_TEXT_LIMIT = 30_000;
@@ -29,6 +29,7 @@ export default function AgentKnowledge() {
   const [creatingKnowledgeSkills, setCreatingKnowledgeSkills] = useState(false);
   const [skillsReloadKey, setSkillsReloadKey] = useState(0);
   const [businessCards, setBusinessCards] = useState<BusinessCard[]>([]);
+  const [expandedCard, setExpandedCard] = useState<string | null>(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -86,7 +87,7 @@ export default function AgentKnowledge() {
     const created: BusinessCard[] = [];
     const createCard = async (skill: KnowledgeSkillSuggestion) => {
       await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...skill, alwaysActive: false, isActive: true }) });
-      created.push({ name: skill.name, description: skill.description, triggers: skill.triggers });
+      created.push({ name: skill.name, description: skill.description, content: skill.content, triggers: skill.triggers });
     };
     if (includeGeneralSuggestion && importProposal.generalKnowledge.trim()) {
       try {
@@ -204,10 +205,27 @@ export default function AgentKnowledge() {
 
       <div className="wa-knowledge-import-products">
         <strong>Fichas del negocio</strong>
-        <span className="wa-knowledge-example">Creadas desde “Completar con información”. El agente carga solo la ficha del tema que pregunta el cliente.</span>
+        <span className="wa-knowledge-example">Se muestran aquí, como tarjetas, pero no están en Habilidades del agente. El agente carga solo la ficha del tema que pregunta el cliente.</span>
         {businessCards.length === 0
           ? <p className="wa-knowledge-import-empty">Todavía no hay fichas. Completa con información para crear la primera.</p>
-          : businessCards.map((card, index) => <div className="wa-knowledge-import-product" key={`${card.name}-${index}`}><span><b>{card.name.replace(/^Conocimiento:\s*/i, "")}</b><small>{card.description || "Sin descripción"}</small>{card.triggers && <small>Disparadores: {card.triggers}</small>}</span></div>)}
+          : <div className="wa-knowledge-products">{businessCards.map((card, index) => {
+              const title = card.name.replace(/^Conocimiento:\s*/i, "");
+              const isExpanded = expandedCard === card.name;
+              const tokens = card.content ? Math.max(1, Math.round(card.content.length / 4)) : 0;
+              return <article className={`wa-knowledge-product ${isExpanded ? "is-expanded" : ""}`} key={`${card.name}-${index}`}>
+                <button type="button" className="wa-knowledge-product-toggle" aria-expanded={isExpanded} onClick={() => setExpandedCard(isExpanded ? null : card.name)}>
+                  <span className="wa-knowledge-product-number">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="wa-knowledge-product-summary"><strong>{title}</strong><small>{card.description || "Sin descripción"} · ~{tokens.toLocaleString("es")} tokens</small></span>
+                  <span className="wa-knowledge-product-badge is-saved">Guardada</span>
+                  <ChevronDown size={17} className="wa-knowledge-chevron" />
+                </button>
+                {isExpanded && <div className="wa-knowledge-product-body">
+                  <p className="wa-knowledge-example"><strong>Disparadores:</strong> {card.triggers || "sin palabras clave"}</p>
+                  <div className="wa-knowledge-import-general" style={{ whiteSpace: "pre-wrap" }}>{card.content || "Sin contenido."}</div>
+                  <div className="wa-knowledge-product-actions"><button type="button" className="wa-secondary-button" onClick={() => setExpandedCard(null)}>Cerrar</button></div>
+                </div>}
+              </article>;
+            })}</div>}
       </div>
     </section>
   </div>;
