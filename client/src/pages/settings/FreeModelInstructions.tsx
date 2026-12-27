@@ -55,7 +55,7 @@ export default function FreeModelInstructions() {
           <ol className="wa-knowledge-steps">
             <li>Ve a <strong>tu agente</strong> (ChatGPT, Claude, etc.).</li>
             <li><strong>Copia el prompt de la derecha</strong> y agrégale el link de tu página, archivos de texto o documentos, según te permita tu agente.</li>
-            <li>Tu IA te generará <strong>archivos .md</strong>. Impórtalos con el botón <strong>“Agregar skill”</strong> de Datos del negocio.</li>
+            <li>Tu IA te generará <strong>archivos .md</strong>. Impórtalos con el botón <strong>“Agregar ficha”</strong> de Datos del negocio. Son fichas privadas de tu negocio: no se comparten ni van a la biblioteca de skills.</li>
           </ol>
           <Link href="/ajustes/conocimiento" className="wa-secondary-button">Ir a Datos del negocio</Link>
         </div>
