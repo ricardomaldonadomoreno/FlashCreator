@@ -561,11 +561,25 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   const call = { model: provider.model, fallbackModels: [] as string[] };
   // Sin max_tokens fijo: el límite de salida lo define el modelo que
   // responde en OpenRouter, no esta app (fijarlo provocaba 402 por tokens).
-  const { response, result, model: modelUsed } = await requestProvider(provider.provider, apiKey, { temperature: 0.5, messages: [
+  const chatPayload = { temperature: 0.5, messages: [
       { role: "system", content: systemPrompt },
       ...history,
       { role: "user", content: message },
-    ] }, call.model, provider.base_url, call.fallbackModels, false);
+    ] };
+  const chatStartedAt = Date.now();
+  let attempt = await requestProvider(provider.provider, apiKey, chatPayload, call.model, provider.base_url, call.fallbackModels, false);
+  // Algunos modelos gratuitos fijos responden 200 sin texto (vacío) y al
+  // instante: un solo reintento con el MISMO modelo fijo los rescata. Si el
+  // primer intento tardó, fue timeout/lentitud y no se reintenta. No se
+  // cambia el modelo guardado ni se activa ninguna cadena aquí.
+  const firstChatMs = Date.now() - chatStartedAt;
+  const firstReply = attempt.result?.choices?.[0]?.message?.content;
+  if (attempt.response.ok && !(typeof firstReply === "string" && firstReply.trim()) && firstChatMs < 15_000) {
+    const retry = await requestProvider(provider.provider, apiKey, chatPayload, call.model, provider.base_url, call.fallbackModels, false);
+    const retryReply = retry.result?.choices?.[0]?.message?.content;
+    if (retry.response.ok && typeof retryReply === "string" && retryReply.trim()) attempt = retry;
+  }
+  const { response, result, model: modelUsed } = attempt;
   if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
   const reply = result.choices?.[0]?.message?.content;
   if (typeof reply !== "string" || !reply.trim()) throw new Error("empty_provider_reply");
@@ -1126,6 +1140,7 @@ export function registerApiRoutes(app: Express) {
         try { detail = JSON.parse(error.message.slice(error.message.indexOf(":") + 1)); } catch { detail = {}; }
         return jsonError(res, 502, providerErrorMessage(detail, status));
       }
+      if (error instanceof Error && error.message === "empty_provider_reply") return jsonError(res, 502, "El modelo fijo devolvió una respuesta vacía (sin texto), incluso tras reintentar una vez. Espera unos minutos y vuelve a probar, o prueba de nuevo la conexión en Ajustes > Agente para fijar otro modelo que sí responda.");
       return jsonError(res, 502, "El proveedor devolvió una respuesta vacía.");
     }
   }));
