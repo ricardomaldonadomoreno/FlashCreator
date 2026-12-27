@@ -304,7 +304,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       {skills.length === 0 && <p className="wa-knowledge-import-empty">Todavía no hay habilidades. Crea la primera con el botón siguiente; el agente responderá con las instrucciones básicas hasta que guardes alguna.</p>}
       <div className="wa-knowledge-import-actions wa-skills-actions">
         <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
-        <label className={`wa-secondary-button ${importBusy ? "is-disabled" : ""}`}><FileUp size={14} /> {importBusy ? "Importando .md…" : "Importar .md"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={importBusy} onChange={event => { void importMarkdownFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+        <label className={`wa-secondary-button ${importBusy ? "is-disabled" : ""}`}><FileUp size={14} /> {importBusy ? "Importando .md…" : "Agregar skill"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={importBusy} onChange={event => { void importMarkdownFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
         <button type="button" className="wa-secondary-button" onClick={() => setExternalGuideOpen(open => !open)} aria-expanded={externalGuideOpen}><Wand2 size={14} /> {externalGuideOpen ? "Cerrar guía externa" : "Crear con otro agente"}</button>
         <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(open => !open)} aria-expanded={galleryOpen}><Globe2 size={14} /> {galleryOpen ? "Cerrar galería" : "Galería de habilidades"}</button>
       </div>
