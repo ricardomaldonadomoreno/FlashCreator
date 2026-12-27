@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Check, ChevronDown, CircleAlert, Download, FileUp, Globe2, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { Bot, Check, ChevronDown, CircleAlert, Copy, Download, FileUp, Github, Globe2, Plus, Save, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 
@@ -44,6 +44,23 @@ const blankSkill = (position: number): Skill => ({
 const skillContent = (skill: Skill) => JSON.stringify([skill.name, skill.description, skill.content, skill.triggers, skill.alwaysActive, skill.isActive]);
 const estimateTokens = (text: string) => (text ? Math.max(1, Math.round(text.length / 4)) : 0);
 
+const EXTERNAL_SKILL_PROMPT = `Crea UNA habilidad reutilizable para un agente de atención por WhatsApp de cualquier negocio (no la ates a un producto, rubro, precio ni marca concretos).
+
+Devuelve SOLO un archivo Markdown .md listo para importar, con esta estructura exacta:
+
+---
+name: Nombre corto de la habilidad
+description: Una o dos frases que digan cuándo debe usarse (esto es lo que el agente lee siempre para decidir si carga la habilidad)
+triggers: palabra clave 1, frase natural que un cliente escribiría, sinónimo
+always_active: false
+---
+
+# Nombre corto de la habilidad
+
+Escribe aquí las reglas completas de comportamiento: objetivo, pasos, tono, qué hacer si falta información, qué nunca debe inventar ni prometer, y cómo cerrar con un siguiente paso claro. Si el tema es extenso, divídelo en secciones con encabezados ## porque la app puede convertir cada sección en una habilidad separada.
+
+Reglas: genérica y editable por cualquier negocio; sin datos inventados; si necesito un dato del negocio, déjalo como [CORCHETE] para completarlo. Nada de texto fuera del Markdown.`;
+
 export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: number }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [savedSkills, setSavedSkills] = useState<Skill[]>([]);
@@ -58,6 +75,11 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   const [galleryBusyId, setGalleryBusyId] = useState<string | null>(null);
   const [importBusy, setImportBusy] = useState(false);
   const [publishedIds, setPublishedIds] = useState<string[]>([]);
+  const [githubUrl, setGithubUrl] = useState("");
+  const [githubBusy, setGithubBusy] = useState(false);
+  const [externalGuideOpen, setExternalGuideOpen] = useState(false);
+  const [externalTopic, setExternalTopic] = useState("");
+  const [promptCopied, setPromptCopied] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -118,6 +140,38 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       toast.error("No se pudo importar el archivo", { description: importError instanceof Error ? importError.message : "Revisa que sea un .md válido." });
     } finally {
       setImportBusy(false);
+    }
+  };
+
+  const importGithubSkills = async () => {
+    const url = githubUrl.trim();
+    if (!url || githubBusy) return;
+    setGithubBusy(true);
+    try {
+      const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive">; drafts?: Array<Omit<Skill, "id" | "position" | "isActive">>; split?: boolean; files?: string[] }>("/api/agent-skill-templates/import-github", { method: "POST", body: JSON.stringify({ url }) });
+      const drafts = result.drafts?.length ? result.drafts : [result.draft];
+      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: skills.length + index, isActive: true }));
+      setSkills(current => [...current, ...imported]);
+      setSectionOpen(true);
+      if (imported[0]) setExpandedId(skillKey(imported[0]));
+      toast.success("Habilidades importadas desde GitHub", { description: `Se leyeron ${result.files?.length ?? imported.length} archivo(s) y quedaron ${imported.length} como borrador. Revísalas y guarda.` });
+    } catch (githubError) {
+      toast.error("No se pudo importar desde GitHub", { description: githubError instanceof Error ? githubError.message : "Revisa que el repo sea público y la ruta exista." });
+    } finally {
+      setGithubBusy(false);
+    }
+  };
+
+  const copyExternalPrompt = async () => {
+    const topic = externalTopic.trim();
+    const prompt = topic ? `Tema de la habilidad que necesito: ${topic}\n\n${EXTERNAL_SKILL_PROMPT}` : EXTERNAL_SKILL_PROMPT;
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setPromptCopied(true);
+      window.setTimeout(() => setPromptCopied(false), 2500);
+      toast.success("Prompt copiado", { description: "Pégalo en el agente que uses (ChatGPT, Claude, Copilot, etc.), pide el .md y luego impórtalo aquí." });
+    } catch {
+      toast.error("No se pudo copiar automáticamente", { description: "Selecciona el texto del prompt y cópialo manualmente." });
     }
   };
 
@@ -263,9 +317,31 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       <div className="wa-knowledge-import-actions wa-skills-actions">
         <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
         <label className={`wa-secondary-button ${importBusy ? "is-disabled" : ""}`}><FileUp size={14} /> {importBusy ? "Importando .md…" : "Importar .md"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={importBusy} onChange={event => { void importMarkdownFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+        <button type="button" className="wa-secondary-button" onClick={() => setExternalGuideOpen(open => !open)} aria-expanded={externalGuideOpen}><Wand2 size={14} /> {externalGuideOpen ? "Cerrar guía externa" : "Crear con otro agente"}</button>
         <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(open => !open)} aria-expanded={galleryOpen}><Globe2 size={14} /> {galleryOpen ? "Cerrar galería" : "Galería de habilidades"}</button>
       </div>
-      <p className="wa-knowledge-example">El archivo .md se convierte a nuestro formato: nombre, descripción, palabras clave y contenido. Revísalo como borrador y guarda para activarlo.</p>
+      <p className="wa-knowledge-example">El archivo .md se convierte a nuestro formato: nombre, descripción, palabras clave y contenido. Revísalo como borrador y guarda para activarlo. También puedes pegar el enlace de un archivo o carpeta pública de GitHub (.md/.txt) para importar sus habilidades.</p>
+
+      <div className="wa-skills-github">
+        <div className="wa-skills-github-heading"><Github size={15} /><div><strong>Importar desde GitHub</strong><span>Repo público: archivo, carpeta o README. Solo se leen .md/.txt (máx. 6 archivos).</span></div></div>
+        <div className="wa-skills-github-row">
+          <input value={githubUrl} onChange={event => setGithubUrl(event.target.value)} placeholder="https://github.com/usuario/repo/blob/main/habilidad.md" aria-label="Enlace de GitHub" onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void importGithubSkills(); } }} />
+          <button type="button" className="wa-secondary-button" onClick={() => void importGithubSkills()} disabled={githubBusy || !githubUrl.trim()}><Download size={14} /> {githubBusy ? "Leyendo GitHub…" : "Importar de GitHub"}</button>
+        </div>
+      </div>
+
+      <div className="wa-skills-internal-note">
+        <Bot size={15} />
+        <p><strong>Qué hace hoy el agente interno:</strong> desde “Sobre tu negocio” puede leer una web, un GitHub público o un texto y proponer conocimientos del negocio como habilidades privadas. Todavía no escribe habilidades de comportamiento completas ni busca en GitHub por su cuenta: para eso usa “Crear con otro agente” o importa un `.md` ya hecho. Importar un archivo no necesita el modelo fijo.</p>
+      </div>
+
+      {externalGuideOpen && <div className="wa-skills-external-guide">
+        <div className="wa-skills-gallery-heading"><strong>Crear la habilidad con otro agente</strong><span>Si prefieres, usa el agente que ya tengas (ChatGPT, Claude, Copilot, etc.). Escribe el tema, copia el prompt, pégalo allá, guarda la respuesta como archivo <code>.md</code> e impórtalo aquí arriba. La app no necesita llamar a su modelo para este paso.</span></div>
+        <label className="wa-form-field"><span className="wa-field-label">¿Qué habilidad necesitas? (opcional)</span><input maxLength={300} value={externalTopic} onChange={event => setExternalTopic(event.target.value)} placeholder="Ej. Cómo responder cuando alguien pide rebaja sin bajar el precio" /></label>
+        <pre className="wa-skills-external-prompt">{externalTopic.trim() ? `Tema de la habilidad que necesito: ${externalTopic.trim()}\n\n${EXTERNAL_SKILL_PROMPT}` : EXTERNAL_SKILL_PROMPT}</pre>
+        <div className="wa-knowledge-import-actions"><button type="button" className="wa-secondary-button" onClick={() => void copyExternalPrompt()}>{promptCopied ? <Check size={14} /> : <Copy size={14} />} {promptCopied ? "¡Copiado!" : "Copiar prompt"}</button></div>
+        <p className="wa-knowledge-example">Pasos: 1) copia el prompt, 2) pégalo en tu otro agente y pide el archivo `.md`, 3) impórtalo con “Importar .md” (o súbelo a un repo público y usa GitHub), 4) revísalo como borrador y guarda.</p>
+      </div>}
 
       {galleryOpen && <div className="wa-skills-gallery" aria-label="Galería social de habilidades">
         <div className="wa-skills-gallery-heading"><strong>Galería social</strong><span>Plantillas de la comunidad y oficiales. Instala solo las que te sirvan; nada viene activado por defecto.</span></div>
