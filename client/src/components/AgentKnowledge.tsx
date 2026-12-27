@@ -30,7 +30,6 @@ export default function AgentKnowledge() {
   const [skillsReloadKey, setSkillsReloadKey] = useState(0);
   const [businessCards, setBusinessCards] = useState<BusinessCard[]>([]);
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
-  const [freeMode, setFreeMode] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -180,27 +179,22 @@ export default function AgentKnowledge() {
 
     <div className="wa-knowledge-inline-note" role="status">
       <CircleAlert size={15} />
-      <span><strong>Recomendado por límites de OpenRouter:</strong> los modelos gratuitos tienen límites diarios y de velocidad, por eso se recomienda crear todos los datos con ayuda de agentes externos. Usa la guía <strong>“Crear con otro agente”</strong> de Habilidades para preparar los archivos Markdown y luego impórtalos aquí; el agente interno queda como respaldo para textos cortos.</span>
-      <button type="button" className="wa-secondary-button" aria-pressed={freeMode} onClick={() => setFreeMode(active => !active)}>{freeMode ? "Modo modelos free activado" : "Estoy usando modelos free"}</button>
+      <span><strong>Modelos gratuitos de OpenRouter:</strong> tienen límites diarios y de velocidad, así que procesar texto aquí puede fallar. Si usas un modelo free, crea las habilidades y las fichas con un agente externo y luego impórtalas como archivos .md.</span>
+      <Link href="/ajustes/conocimiento/modelos-free" className="wa-secondary-button">Estoy usando modelos free</Link>
     </div>
-
-    {freeMode && <div className="wa-knowledge-inline-note" role="status">
-      <CircleAlert size={15} />
-      <span><strong>Modo modelos free:</strong> la primera sección se abrió con las instrucciones “Crear con otro agente” y la lista de habilidades. Sin gastar tu modelo gratuito; importar un archivo ya hecho no necesita el modelo fijo. <a href="#business-library-title">Ir a la biblioteca (Datos del negocio)</a></span>
-    </div>}
 
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
 
     <section className="wa-knowledge-section" aria-labelledby="agent-skills-section-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">01</span><div><h3 id="agent-skills-section-title">Habilidades del agente</h3><p>Reglas fijas de comportamiento con las que opera el agente. No son los datos de tu negocio.</p></div></div>
-      <AgentSkillsEditor reloadKey={skillsReloadKey} autoOpenExternalGuide={freeMode} />
+      <AgentSkillsEditor reloadKey={skillsReloadKey} />
     </section>
 
     <section className="wa-knowledge-section" id="business-library" aria-labelledby="business-library-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-library-title">Datos del negocio</h3><p>La biblioteca de lo que tu negocio vende y ofrece. Se crea desde “Completar con información” como fichas por tema, incluidos productos, y el agente las carga solo cuando el cliente pregunta por ese tema.</p></div></div>
-      {!freeMode && <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></div>}
-      {freeMode && <p className="wa-knowledge-example">Modo modelos free: usa primero las instrucciones de arriba y la guía “Crear con otro agente” de Habilidades. Las fichas ya creadas se muestran abajo.</p>}
-      {!freeMode && importOpen && <div className="wa-knowledge-importer">
+      <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></div>
+      {importOpen && <div className="wa-knowledge-importer">
+        <p className="wa-knowledge-inline-note" role="note"><CircleAlert size={15} /><span>Si usas modelo free puede que no funcione. Usa las instrucciones: <Link href="/ajustes/conocimiento/modelos-free">/ajustes/conocimiento/modelos-free</Link></span></p>
         <label className="wa-form-field"><span className="wa-field-label">Enlace público, texto o archivo del negocio</span><textarea maxLength={30000} value={importSource} onChange={event => setImportSource(event.target.value)} placeholder="Pega una URL pública (https://…) o copia aquí la información del negocio." rows={4} /><span className="wa-knowledge-example">El agente extrae los datos de este texto y los maqueta en Markdown como fichas del negocio. Si pegas la página principal de tu sitio, también revisamos sus subpáginas del mismo sitio. La página debe ser pública y accesible sin iniciar sesión. También puedes subir un archivo .txt o .md.</span></label>
         <label className="wa-knowledge-import-choice"><input type="checkbox" checked={generateKnowledgeSkills} onChange={event => setGenerateKnowledgeSkills(event.target.checked)} /><span><strong>Generar fichas del negocio por tema</strong><small>Usa el modelo fijo guardado en Agente para extraer los datos y segmentarlos en fichas privadas por tema. Se cargan solo cuando el cliente pregunta por ese tema, para gastar menos contexto.</small></span></label>
         <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void generateImportProposal()} disabled={importLoading || importFileBusy || !importSource.trim() || !supabase}><Sparkles size={14} /> {importLoading ? "Analizando información…" : "Preparar sugerencias"}</button><label className={`wa-secondary-button ${importFileBusy || importLoading || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {importFileBusy ? "Analizando archivo…" : "Subir archivo .txt o .md"}<input type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden disabled={importFileBusy || importLoading || !supabase} onChange={event => { void importTextFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label></div>

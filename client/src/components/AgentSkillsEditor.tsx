@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Bot, Check, ChevronDown, CircleAlert, Copy, Download, FileUp, Github, Globe2, Plus, Save, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
+import { EXTERNAL_SKILL_PROMPT } from "@/lib/externalAgentPrompt";
 
 type Skill = {
   id?: string;
@@ -44,24 +45,7 @@ const blankSkill = (position: number): Skill => ({
 const skillContent = (skill: Skill) => JSON.stringify([skill.name, skill.description, skill.content, skill.triggers, skill.alwaysActive, skill.isActive]);
 const estimateTokens = (text: string) => (text ? Math.max(1, Math.round(text.length / 4)) : 0);
 
-const EXTERNAL_SKILL_PROMPT = `Crea UNA habilidad reutilizable para un agente de atención por WhatsApp de cualquier negocio (no la ates a un producto, rubro, precio ni marca concretos).
-
-Devuelve SOLO un archivo Markdown .md listo para importar, con esta estructura exacta:
-
----
-name: Nombre corto de la habilidad
-description: Una o dos frases que digan cuándo debe usarse (esto es lo que el agente lee siempre para decidir si carga la habilidad)
-triggers: palabra clave 1, frase natural que un cliente escribiría, sinónimo
-always_active: false
----
-
-# Nombre corto de la habilidad
-
-Escribe aquí las reglas completas de comportamiento: objetivo, pasos, tono, qué hacer si falta información, qué nunca debe inventar ni prometer, y cómo cerrar con un siguiente paso claro. Si el tema es extenso, divídelo en secciones con encabezados ## porque la app puede convertir cada sección en una habilidad separada.
-
-Reglas: genérica y editable por cualquier negocio; sin datos inventados; si necesito un dato del negocio, déjalo como [CORCHETE] para completarlo. Nada de texto fuera del Markdown.`;
-
-export default function AgentSkillsEditor({ reloadKey = 0, autoOpenExternalGuide = false }: { reloadKey?: number; autoOpenExternalGuide?: boolean }) {
+export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: number }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [savedSkills, setSavedSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase));
@@ -80,13 +64,6 @@ export default function AgentSkillsEditor({ reloadKey = 0, autoOpenExternalGuide
   const [externalGuideOpen, setExternalGuideOpen] = useState(false);
   const [externalTopic, setExternalTopic] = useState("");
   const [promptCopied, setPromptCopied] = useState(false);
-
-  useEffect(() => {
-    if (autoOpenExternalGuide) {
-      setSectionOpen(true);
-      setExternalGuideOpen(true);
-    }
-  }, [autoOpenExternalGuide]);
 
   useEffect(() => {
     if (!supabase) return;
