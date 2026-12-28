@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Bot, ChevronDown, CircleAlert, Download, Github, Globe2, Plus, Save, Sparkles, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 type Skill = {
   id?: string;
@@ -274,7 +275,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       {skills.length === 0 && <p className="wa-knowledge-import-empty">Todavía no hay habilidades. Crea la primera con el botón siguiente; el agente responderá con las instrucciones básicas hasta que guardes alguna.</p>}
       <div className="wa-knowledge-import-actions wa-skills-actions">
         <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
-        <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(open => !open)} aria-expanded={galleryOpen}><Globe2 size={14} /> {galleryOpen ? "Cerrar galería" : "Galería de habilidades"}</button>
+        <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(true)} aria-haspopup="dialog"><Globe2 size={14} /> Galería de habilidades</button>
         <button type="submit" className="wa-primary-button" disabled={saving || !hasChanges}><Save size={15} /> {saving ? "Guardando…" : "Guardar habilidades"}</button>
       </div>
       <p className="wa-knowledge-example">También puedes pegar el enlace de un archivo o carpeta pública de GitHub (.md/.txt) para importar sus habilidades. Para crear archivos .md con otro agente, usa las instrucciones de modelos gratuitos.</p>
@@ -292,24 +293,32 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         <p><strong>Qué hace hoy el agente interno:</strong> desde “Sobre tu negocio” puede leer una web, un GitHub público o un texto y proponer conocimientos del negocio como habilidades privadas. Todavía no escribe habilidades de comportamiento completas ni busca en GitHub por su cuenta. Importar un archivo no necesita el modelo fijo.</p>
       </div>
 
-      {galleryOpen && <div className="wa-skills-gallery" aria-label="Galería social de habilidades">
-        <div className="wa-skills-gallery-heading"><strong>Galería social</strong><span>Plantillas de la comunidad y oficiales. La estrella cuenta las instalaciones. Instala solo las que te sirvan; nada viene activado por defecto.</span></div>
-        <div className="wa-skills-gallery-filters" role="group" aria-label="Filtrar galería">
-          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "all" ? "is-active" : ""}`} aria-pressed={galleryFilter === "all"} onClick={() => setGalleryFilter("all")}>Todas</button>
-          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "popular" ? "is-active" : ""}`} aria-pressed={galleryFilter === "popular"} onClick={() => setGalleryFilter("popular")}>Populares</button>
-          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "new" ? "is-active" : ""}`} aria-pressed={galleryFilter === "new"} onClick={() => setGalleryFilter("new")}>Nuevas</button>
-          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "not-installed" ? "is-active" : ""}`} aria-pressed={galleryFilter === "not-installed"} onClick={() => setGalleryFilter("not-installed")}>No instaladas</button>
-        </div>
-        {gallery.length === 0 ? <p className="wa-knowledge-import-empty">La galería está vacía por ahora. Publica una de tus habilidades para compartirla.</p> : visibleGallery.length === 0 ? <p className="wa-knowledge-import-empty">No hay habilidades con este filtro.</p> : <div className="wa-skills-gallery-grid">
-          {visibleGallery.map(template => <article className="wa-skills-gallery-card" key={template.id}>
-            <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}{template.isInstalled && <span className="wa-skills-gallery-badge is-installed">Instalada</span>}<span className="wa-skills-gallery-badge wa-skills-gallery-stars" title={`${template.installs} instalaciones`} aria-label={`${template.installs} instalaciones`}><Star size={11} fill="currentColor" aria-hidden="true" /> {template.installs}</span></div>
-            <h4>{template.name}</h4>
-            <p>{template.description || "Sin descripción."}</p>
-            {template.alwaysActive && <small>Siempre activa</small>}
-            <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id || Boolean(template.isInstalled)}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : template.isInstalled ? "Ya instalada" : "Instalar en mi cuenta"}</button>
-          </article>)}
-        </div>}
-      </div>}
+      <Dialog open={galleryOpen} onOpenChange={setGalleryOpen}>
+        <DialogContent className="wa-skills-gallery-dialog">
+          <DialogHeader className="wa-skills-gallery-heading">
+            <DialogTitle>Galería social</DialogTitle>
+            <DialogDescription>Plantillas de la comunidad y oficiales. La estrella cuenta las instalaciones. Instala solo las que te sirvan; nada viene activado por defecto.</DialogDescription>
+          </DialogHeader>
+          <div className="wa-skills-gallery-filters" role="group" aria-label="Filtrar galería">
+            <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "all" ? "is-active" : ""}`} aria-pressed={galleryFilter === "all"} onClick={() => setGalleryFilter("all")}>Todas</button>
+            <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "popular" ? "is-active" : ""}`} aria-pressed={galleryFilter === "popular"} onClick={() => setGalleryFilter("popular")}>Populares</button>
+            <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "new" ? "is-active" : ""}`} aria-pressed={galleryFilter === "new"} onClick={() => setGalleryFilter("new")}>Nuevas</button>
+            <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "not-installed" ? "is-active" : ""}`} aria-pressed={galleryFilter === "not-installed"} onClick={() => setGalleryFilter("not-installed")}>No instaladas</button>
+          </div>
+          <div className="wa-skills-gallery-scroll">
+            {gallery.length === 0 ? <p className="wa-knowledge-import-empty">La galería está vacía por ahora. Publica una de tus habilidades para compartirla.</p> : visibleGallery.length === 0 ? <p className="wa-knowledge-import-empty">No hay habilidades con este filtro.</p> : <div className="wa-skills-gallery-grid">
+              {visibleGallery.map(template => <article className="wa-skills-gallery-card" key={template.id}>
+                <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}{template.isInstalled && <span className="wa-skills-gallery-badge is-installed">Instalada</span>}<span className="wa-skills-gallery-badge wa-skills-gallery-stars" title={`${template.installs} instalaciones`} aria-label={`${template.installs} instalaciones`}><Star size={11} fill="currentColor" aria-hidden="true" /> {template.installs}</span></div>
+                <h4>{template.name}</h4>
+                <p>{template.description || "Sin descripción."}</p>
+                {template.alwaysActive && <small>Siempre activa</small>}
+                <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id || Boolean(template.isInstalled)}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : template.isInstalled ? "Ya instalada" : "Instalar en mi cuenta"}</button>
+              </article>)}
+            </div>}
+          </div>
+          <div className="wa-skills-gallery-footer"><button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(false)}>Cerrar galería</button></div>
+        </DialogContent>
+      </Dialog>
       </div>}
     </section>
 

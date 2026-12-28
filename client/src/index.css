@@ -875,10 +875,13 @@ a { color: inherit; text-decoration: none; }
 .wa-skills-external-guide { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; background: #fbfdfb; border: 1px solid #e7eee9; border-radius: 10px; }
 .wa-skills-external-prompt { max-height: 220px; margin: 0; overflow: auto; padding: 11px 12px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 620px) { .wa-skills-github-row { flex-direction: column; } .wa-skills-github-row .wa-secondary-button { width: 100%; } }
-.wa-skills-gallery { margin-top: 14px; padding: 12px; background: #fbfdfb; border: 1px solid #e7eee9; border-radius: 10px; }
+[data-slot="dialog-content"].wa-skills-gallery-dialog { width: min(920px, calc(100% - 2rem)); max-width: 920px; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; gap: 12px; padding: 20px; background: #fbfdfb; }
+.dark [data-slot="dialog-content"].wa-skills-gallery-dialog { background: #141413; border-color: #2c2a26; }
 .wa-skills-gallery-heading { display: flex; flex-direction: column; gap: 3px; margin-bottom: 11px; }
-.wa-skills-gallery-heading strong { color: #345140; font-size: 11px; }
-.wa-skills-gallery-heading span { color: #78877d; font-size: 9px; line-height: 1.5; }
+.wa-skills-gallery-heading strong, .wa-skills-gallery-heading [data-slot="dialog-title"] { color: #345140; font-size: 16px; }
+.wa-skills-gallery-heading span, .wa-skills-gallery-heading [data-slot="dialog-description"] { color: #78877d; font-size: 11px; line-height: 1.5; }
+.wa-skills-gallery-scroll { min-height: 0; overflow-y: auto; padding-right: 2px; }
+.wa-skills-gallery-footer { display: flex; justify-content: flex-end; margin-top: 2px; }
 .wa-skills-gallery-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 11px; }
 .wa-skills-gallery-filter { min-height: 28px; padding: 4px 10px; color: #52665a; background: #fff; border: 1px solid #dfe7e1; border-radius: 999px; font-size: 9px; font-weight: 700; cursor: pointer; transition: background 140ms ease, border-color 140ms ease, color 140ms ease; }
 .wa-skills-gallery-filter:hover { border-color: #9fd5b5; }
@@ -1369,9 +1372,9 @@ a { color: inherit; text-decoration: none; }
 .dark .wa-skills-internal-note svg { color: #f08a67; }
 .dark .wa-skills-external-guide { background: #141413; border-color: #2c2a26; }
 .dark .wa-skills-external-prompt { color: #ede8de; background: #100f0f; border-color: #3a3731; }
-.dark .wa-skills-gallery { background: #141413; border-color: #2c2a26; }
-.dark .wa-skills-gallery-heading strong { color: #ede8de; }
-.dark .wa-skills-gallery-heading span { color: #a89f92; }
+.dark [data-slot="dialog-content"].wa-skills-gallery-dialog { background: #141413; border-color: #2c2a26; }
+.dark .wa-skills-gallery-heading strong, .dark .wa-skills-gallery-heading [data-slot="dialog-title"] { color: #ede8de; }
+.dark .wa-skills-gallery-heading span, .dark .wa-skills-gallery-heading [data-slot="dialog-description"] { color: #a89f92; }
 .dark .wa-skills-gallery-card { background: #171716; border-color: #2e2b27; }
 .dark .wa-skills-gallery-category { color: #f08a67; background: #2b211c; border-color: #4a342a; }
 .dark .wa-skills-gallery-badge { color: #e8cf9a; background: #2b2413; border-color: #4a3d1e; }
