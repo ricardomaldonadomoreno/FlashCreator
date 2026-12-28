@@ -196,7 +196,6 @@ export default function AgentKnowledge() {
         <h2>Conocimiento del agente</h2>
         <p>Dos cosas distintas: arriba, las habilidades fijas con las que opera el agente. Abajo, la biblioteca de datos de tu negocio.</p>
       </div>
-      <Link href="/probaragente" className="wa-secondary-button"><Sparkles size={15} /> Probar agente</Link>
     </header>
 
     <div className="wa-knowledge-status is-saved" role="status">
