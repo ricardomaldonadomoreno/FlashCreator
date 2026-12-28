@@ -16,7 +16,6 @@ const isBusinessCardName = (name: string) => /^conocimiento:/i.test(name.trim())
 export default function AgentKnowledge() {
   const [instructions, setInstructions] = useState("");
   const [generalKnowledge, setGeneralKnowledge] = useState("");
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [importOpen, setImportOpen] = useState(false);
   const [importSource, setImportSource] = useState("");
@@ -37,7 +36,6 @@ export default function AgentKnowledge() {
     void apiRequest<ConfigResponse>("/api/agent-config").then(result => {
       setInstructions(result.agentInstructions);
       setGeneralKnowledge(result.generalKnowledge);
-      setLastSavedAt(result.updatedAt);
     }).catch(error => toast.error("No se pudo cargar el conocimiento", { description: error instanceof Error ? error.message : "Revisa el servidor." })).finally(() => setLoading(false));
     void apiRequest<{ skills: BusinessCard[] }>("/api/agent-skills").then(result => {
       setBusinessCards(result.skills.filter(skill => isBusinessCardName(skill.name)));
@@ -177,16 +175,6 @@ export default function AgentKnowledge() {
     setImportOpen(false);
   };
 
-  const saveGeneral = async () => {
-    if (!generalKnowledge.trim()) return;
-    try {
-      const result = await apiRequest<{ saved: boolean; updatedAt: string }>("/api/agent-config", { method: "PUT", body: JSON.stringify({ agentInstructions: instructions, generalKnowledge }) });
-      if (result.updatedAt) setLastSavedAt(result.updatedAt);
-    } catch {
-      // La ficha ya quedó creada; el guardado general es respaldo silencioso.
-    }
-  };
-
   if (loading) return <p className="wa-field-hint">Cargando conocimiento del agente…</p>;
 
   return <div className="wa-knowledge-form">
@@ -197,12 +185,6 @@ export default function AgentKnowledge() {
         <p>Dos cosas distintas: arriba, las habilidades fijas con las que opera el agente. Abajo, la biblioteca de datos de tu negocio.</p>
       </div>
     </header>
-
-    <div className="wa-knowledge-status is-saved" role="status">
-      <Check size={15} />
-      <span>{lastSavedAt ? `Guardado ${formatSavedAt(lastSavedAt)}` : "Sin cambios guardados todavía"}</span>
-      <span className="wa-knowledge-status-count">{businessCards.length} ficha{businessCards.length === 1 ? "" : "s"} del negocio</span>
-    </div>
 
     <div className="wa-knowledge-inline-note" role="status">
       <CircleAlert size={15} />
@@ -263,10 +245,4 @@ export default function AgentKnowledge() {
       </div>
     </section>
   </div>;
-}
-
-function formatSavedAt(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "recientemente";
-  return new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" }).format(date);
 }

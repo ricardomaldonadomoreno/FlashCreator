@@ -753,10 +753,6 @@ a { color: inherit; text-decoration: none; }
 .wa-knowledge-heading h2 { margin: 0; color: #20352a; font-size: clamp(18px, 2.4vw, 22px); font-weight: 760; letter-spacing: -.04em; }
 .wa-knowledge-heading p { margin: 7px 0 0; color: #728178; font-size: 11px; line-height: 1.6; }
 .wa-knowledge-heading .wa-secondary-button { flex: 0 0 auto; min-height: 36px; }
-.wa-knowledge-status { display: flex; min-height: 38px; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid; border-radius: 9px; font-size: 10px; font-weight: 650; }
-.wa-knowledge-status.is-saved { color: #39734f; background: #f0f8f2; border-color: #dceee1; }
-.wa-knowledge-status.is-dirty { color: #8c6428; background: #fff9eb; border-color: #f2e5c5; }
-.wa-knowledge-status-count { margin-left: auto; color: #6e8174; font-weight: 700; }
 .wa-knowledge-inline-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; color: #795a25; background: #fff8e8; border: 1px solid #f0e2bd; border-radius: 9px; font-size: 10px; line-height: 1.5; }
 .wa-knowledge-inline-note svg { flex: 0 0 auto; }
 .wa-knowledge-inline-note.is-error { color: #914444; background: #fff1f1; border-color: #f0dada; }
@@ -836,7 +832,6 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 620px) {
   .wa-knowledge-heading { align-items: stretch; flex-direction: column; gap: 11px; }
   .wa-knowledge-heading .wa-secondary-button { width: 100%; }
-  .wa-knowledge-status { flex-wrap: wrap; }
   .wa-knowledge-section { padding: 13px 11px; }
   .wa-knowledge-section .wa-form-field textarea { min-height: 118px; }
   .wa-knowledge-import-toolbar { align-items: stretch; flex-direction: column; }
