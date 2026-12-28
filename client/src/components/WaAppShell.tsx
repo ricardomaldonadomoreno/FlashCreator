@@ -1,13 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Globe, LogOut, MessageCircle, Settings2, Sparkles } from "lucide-react";
+import { Globe, LogOut, MessageCircle, Moon, Settings2, Sparkles, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
+import { useTheme } from "@/contexts/ThemeContext";
 
 type Props = { children: ReactNode };
 
 export default function WaAppShell({ children }: Props) {
   const [location] = useLocation();
+  const { theme, toggleTheme } = useTheme();
   const inSettings = location.startsWith("/ajustes");
   const inWebChat = location.startsWith("/chat-web");
   const liveMode = Boolean(supabase);
@@ -47,6 +49,9 @@ export default function WaAppShell({ children }: Props) {
           <Link href="/ajustes/whatsapp" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
         </nav>
         <div className="wa-rail-bottom">
+          <button type="button" className="wa-icon-button wa-theme-toggle" onClick={() => toggleTheme?.()} title={theme === "dark" ? "Modo claro" : "Modo oscuro"} aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}>
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
           <span className="wa-owner-avatar" title={liveMode ? accountLabel : "Demo"}>{liveMode ? (accountLabel.slice(0, 2).toUpperCase() || "FC") : "D"}</span>
           <span className="wa-owner-caption" title={accountLabel}>{liveMode ? accountLabel : "Cuenta demo"}</span>
           {liveMode && <button type="button" className="wa-icon-button" onClick={() => void signOut()} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={15} /></button>}
