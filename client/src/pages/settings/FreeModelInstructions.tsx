@@ -1,8 +1,11 @@
 import { useState } from "react";
-import { ArrowLeft, Check, Copy } from "lucide-react";
+import { ArrowLeft, Check, Copy, FileUp } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
+import { apiRequest, supabase } from "@/lib/supabase";
 import { EXTERNAL_BUSINESS_PROMPT, EXTERNAL_SKILL_PROMPT } from "@/lib/externalAgentPrompt";
+
+type MarkdownDraft = { name: string; description: string; content: string; triggers: string; alwaysActive: boolean };
 
 function CopyPromptButton({ prompt }: { prompt: string }) {
   const [copied, setCopied] = useState(false);
@@ -17,6 +20,56 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
     }
   };
   return <button type="button" className="wa-secondary-button" onClick={() => void copyPrompt()}>{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "¡Copiado!" : "Copiar prompt"}</button>;
+}
+
+async function importMarkdownDrafts(file: File | undefined): Promise<MarkdownDraft[]> {
+  if (!file) throw new Error("No se eligió ningún archivo.");
+  const markdown = await file.text();
+  if (!markdown.trim()) throw new Error("El archivo está vacío.");
+  const result = await apiRequest<{ draft: MarkdownDraft; drafts?: MarkdownDraft[] }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: file.name }) });
+  return result.drafts?.length ? result.drafts : [result.draft];
+}
+
+function AddHabilidadButton() {
+  const [busy, setBusy] = useState(false);
+  const add = async (file: File | undefined) => {
+    if (!file || busy || !supabase) return;
+    setBusy(true);
+    try {
+      const drafts = await importMarkdownDrafts(file);
+      for (const draft of drafts) {
+        const name = draft.name.replace(/^conocimiento:\s*/i, "").trim() || draft.name;
+        await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, isActive: true }) });
+      }
+      toast.success("Habilidad agregada", { description: `${drafts.length} habilidad${drafts.length === 1 ? "" : "es"} en Habilidades del agente. No se usó tu modelo.` });
+    } catch (error) {
+      toast.error("No se pudo agregar la habilidad", { description: error instanceof Error ? error.message : "Revisa que sea un .md válido." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <label className={`wa-secondary-button ${busy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {busy ? "Agregando…" : "Agregar habilidad"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={busy || !supabase} onChange={event => { void add(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>;
+}
+
+function AddFichaButton() {
+  const [busy, setBusy] = useState(false);
+  const add = async (file: File | undefined) => {
+    if (!file || busy || !supabase) return;
+    setBusy(true);
+    try {
+      const drafts = await importMarkdownDrafts(file);
+      for (const draft of drafts) {
+        const name = /^conocimiento:/i.test(draft.name.trim()) ? draft.name : `Conocimiento: ${draft.name}`;
+        await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, alwaysActive: false, isActive: true }) });
+      }
+      toast.success("Ficha agregada", { description: `${drafts.length} ficha${drafts.length === 1 ? "" : "s"} en Datos del negocio. No se usó tu modelo.` });
+    } catch (error) {
+      toast.error("No se pudo agregar la ficha", { description: error instanceof Error ? error.message : "Revisa que sea un .md válido." });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <label className={`wa-secondary-button ${busy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {busy ? "Agregando…" : "Agregar ficha"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={busy || !supabase} onChange={event => { void add(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>;
 }
 
 export default function FreeModelInstructions() {
@@ -37,9 +90,9 @@ export default function FreeModelInstructions() {
           <ol className="wa-knowledge-steps">
             <li>Ve a <strong>tu agente</strong> (ChatGPT, Claude, etc.).</li>
             <li><strong>Copia el prompt de la derecha</strong> y edítalo con las características que quieres.</li>
-            <li>Tu IA te generará <strong>archivos .md</strong>. Impórtalos con el botón <strong>“Agregar skill”</strong> de Habilidades del agente.</li>
+            <li>Tu IA te generará <strong>archivos .md</strong>. Súbelos aquí con <strong>“Agregar habilidad”</strong>.</li>
           </ol>
-          <Link href="/ajustes/conocimiento" className="wa-secondary-button">Ir a Habilidades del agente</Link>
+          <AddHabilidadButton />
         </div>
         <div className="wa-free-route-prompt">
           <pre className="wa-skills-external-prompt">{EXTERNAL_SKILL_PROMPT}</pre>
@@ -55,9 +108,9 @@ export default function FreeModelInstructions() {
           <ol className="wa-knowledge-steps">
             <li>Ve a <strong>tu agente</strong> (ChatGPT, Claude, etc.).</li>
             <li><strong>Copia el prompt de la derecha</strong> y agrégale el link de tu página, archivos de texto o documentos, según te permita tu agente.</li>
-            <li>Tu IA te generará <strong>archivos .md</strong>. Impórtalos con el botón <strong>“Agregar ficha”</strong> de Datos del negocio. Son fichas privadas de tu negocio: no se comparten ni van a la biblioteca de skills.</li>
+            <li>Tu IA te generará <strong>archivos .md</strong>. Súbelos aquí con <strong>“Agregar ficha”</strong>. Son fichas privadas de tu negocio: no se comparten ni van a la biblioteca de skills.</li>
           </ol>
-          <Link href="/ajustes/conocimiento" className="wa-secondary-button">Ir a Datos del negocio</Link>
+          <AddFichaButton />
         </div>
         <div className="wa-free-route-prompt">
           <pre className="wa-skills-external-prompt">{EXTERNAL_BUSINESS_PROMPT}</pre>
