@@ -189,7 +189,7 @@ export default function AgentKnowledge() {
     <div className="wa-knowledge-inline-note" role="status">
       <CircleAlert size={15} />
       <span><strong>Modelos gratuitos de OpenRouter:</strong> tienen límites diarios y de velocidad, así que procesar texto aquí puede fallar. Si usas un modelo free, crea las habilidades y las fichas con un agente externo y luego impórtalas como archivos .md.</span>
-      <Link href="/ajustes/conocimiento/modelos-free" className="wa-secondary-button">Estoy usando modelos free</Link>
+      <Link href="/ajustes/conocimiento/modelos-free" className="wa-secondary-button">Ver instrucciones</Link>
     </div>
 
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
