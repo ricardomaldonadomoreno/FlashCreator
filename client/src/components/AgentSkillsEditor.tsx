@@ -257,6 +257,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       <div className="wa-knowledge-import-actions wa-skills-actions">
         <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
         <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(open => !open)} aria-expanded={galleryOpen}><Globe2 size={14} /> {galleryOpen ? "Cerrar galería" : "Galería de habilidades"}</button>
+        <button type="submit" className="wa-primary-button" disabled={saving || !hasChanges}><Save size={15} /> {saving ? "Guardando…" : "Guardar habilidades"}</button>
       </div>
       <p className="wa-knowledge-example">También puedes pegar el enlace de un archivo o carpeta pública de GitHub (.md/.txt) para importar sus habilidades. Para crear archivos .md con otro agente, usa las instrucciones de modelos gratuitos.</p>
 
@@ -289,7 +290,6 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
     </section>
 
     {error && <div className="wa-knowledge-inline-note is-error" role="alert"><CircleAlert size={15} /> {error}</div>}
-    <footer className="wa-knowledge-savebar"><div><strong>{saving ? "Guardando cambios…" : hasChanges ? "Cambios pendientes" : "Todo está al día"}</strong><span>{saving ? "No cierres esta página hasta que termine." : hasChanges ? "Guarda para actualizar las habilidades del agente." : "Las habilidades están guardadas."}</span></div><button type="submit" className="wa-primary-button" disabled={saving || !hasChanges}><Save size={15} /> {saving ? "Guardando…" : "Guardar habilidades"}</button></footer>
   </form>;
 }
 
