@@ -42,7 +42,6 @@ const blankSkill = (position: number): Skill => ({
 });
 
 const skillContent = (skill: Skill) => JSON.stringify([skill.name, skill.description, skill.content, skill.triggers, skill.alwaysActive, skill.isActive]);
-const estimateTokens = (text: string) => (text ? Math.max(1, Math.round(text.length / 4)) : 0);
 
 export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: number }) {
   const [skills, setSkills] = useState<Skill[]>([]);
@@ -86,9 +85,6 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   });
   const deletedIds = savedSkills.filter(saved => saved.id && !skills.some(skill => skill.id === saved.id)).map(skill => skill.id as string);
   const hasChanges = dirtyIds.length > 0 || deletedIds.length > 0;
-  const activeSkills = skills.filter(skill => skill.isActive && skill.name.trim());
-  const totalTokens = activeSkills.reduce((sum, skill) => sum + estimateTokens(`${skill.name}\n${skill.content}`), 0);
-  const alwaysTokens = activeSkills.filter(skill => skill.alwaysActive).reduce((sum, skill) => sum + estimateTokens(`${skill.name}\n${skill.content}`), 0);
 
   const updateSkill = (key: string, field: keyof Skill, value: string | boolean) => {
     setSkills(current => current.map(skill => skillKey(skill) === key ? { ...skill, [field]: value } : skill));
@@ -223,12 +219,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
 
       {migrated && <div className="wa-knowledge-inline-note"><Sparkles size={15} /> Tus instrucciones anteriores se dividieron automáticamente en habilidades. Revísalas y ajusta nombre, disparadores o contenido.</div>}
 
-      <div className="wa-skills-meters" role="status">
-        <span><strong>{activeSkills.length}</strong> habilidades activas</span>
-        <span><strong>~{alwaysTokens.toLocaleString("es")}</strong> tokens siempre</span>
-        <span><strong>~{totalTokens.toLocaleString("es")}</strong> tokens si cargaran todas</span>
-        <span>En cada respuesta pagas solo las siempre activas + las que coincidan con el mensaje.</span>
-      </div>
+      <div className="wa-skills-internal-note" role="status"><Sparkles size={15} /><p>Usar skills hace tu agente más rápido y consume menos tokens.</p></div>
 
       {sectionOpen && <div id="agent-skills-section-body">
 
@@ -238,11 +229,10 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
           const saved = skill.id ? savedSkills.find(item => item.id === skill.id) : undefined;
           const isExpanded = expandedId === key;
           const isDirty = !saved || skillContent(skill) !== skillContent(saved);
-          const tokens = estimateTokens(`${skill.name}\n${skill.content}`);
           return <article className={`wa-knowledge-product ${isExpanded ? "is-expanded" : ""} ${!skill.isActive ? "is-disabled-skill" : ""}`} key={key}>
             <button type="button" className="wa-knowledge-product-toggle" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : key)}>
               <span className="wa-knowledge-product-number">{String(index + 1).padStart(2, "0")}</span>
-              <span className="wa-knowledge-product-summary"><strong>{skill.name.trim() || `Habilidad ${index + 1}`}</strong><small>{skill.description.trim() || "Sin descripción"} · ~{tokens.toLocaleString("es")} tokens</small></span>
+              <span className="wa-knowledge-product-summary"><strong>{skill.name.trim() || `Habilidad ${index + 1}`}</strong><small>{skill.description.trim() || "Sin descripción"}</small></span>
               <span className={`wa-knowledge-product-badge ${!skill.isActive ? "is-empty" : skill.alwaysActive ? "is-saved" : isDirty ? "is-pending" : "is-saved"}`}>{!skill.isActive ? "Apagada" : skill.alwaysActive ? "Siempre activa" : isDirty ? "Sin guardar" : "Guardada"}</span>
               <ChevronDown size={17} className="wa-knowledge-chevron" />
             </button>
@@ -256,7 +246,6 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
               <div className="wa-skills-toggles">
                 <label className="wa-skills-toggle"><input type="checkbox" checked={skill.alwaysActive} onChange={event => updateSkill(key, "alwaysActive", event.target.checked)} /><span><strong>Siempre activa</strong><small>Su contenido va en todas las respuestas. Úsala solo para reglas base cortas.</small></span></label>
                 <label className="wa-skills-toggle"><input type="checkbox" checked={skill.isActive} onChange={event => updateSkill(key, "isActive", event.target.checked)} /><span><strong>Encendida</strong><small>Apágala para desactivarla sin borrarla.</small></span></label>
-                <span className="wa-skills-token-count">~{tokens.toLocaleString("es")} tokens aprox.</span>
               </div>
               <div className="wa-knowledge-product-actions"><button type="button" className="wa-knowledge-remove" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>{skill.id && <button type="button" className="wa-secondary-button" onClick={() => void publishSkill(skill)} disabled={galleryBusyId === skill.id}><Globe2 size={14} /> {publishedIds.includes(skill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}<button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar</button></div>
             </div>}
@@ -291,7 +280,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
             <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}</div>
             <h4>{template.name}</h4>
             <p>{template.description || "Sin descripción."}</p>
-            <small>~{(template.estimatedTokens ?? estimateTokens(`${template.name}\n${template.content}`)).toLocaleString("es")} tokens · {template.installs} instalaciones{template.alwaysActive ? " · Siempre activa" : ""}</small>
+            <small>{template.installs} instalaciones{template.alwaysActive ? " · Siempre activa" : ""}</small>
             <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : "Instalar en mi cuenta"}</button>
           </article>)}
         </div>}

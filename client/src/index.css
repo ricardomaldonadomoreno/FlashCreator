@@ -854,9 +854,6 @@ a { color: inherit; text-decoration: none; }
 }
 
 /* Agent skills editor */
-.wa-skills-meters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; padding: 10px 12px; color: #40584a; background: #f7faf8; border: 1px solid #e7eee9; border-radius: 9px; font-size: 10px; line-height: 1.5; }
-.wa-skills-meters strong { color: #27734c; font-weight: 800; }
-.wa-skills-meters span:last-child { color: #728178; }
 .wa-knowledge-product.is-disabled-skill { opacity: .72; }
 .wa-skills-toggles { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 12px; }
 .wa-skills-toggle { display: flex; align-items: flex-start; gap: 8px; min-width: 210px; flex: 1; padding: 10px; background: #fbfdfb; border: 1px solid #e7eee9; border-radius: 9px; cursor: pointer; }
@@ -864,7 +861,6 @@ a { color: inherit; text-decoration: none; }
 .wa-skills-toggle span { display: flex; flex-direction: column; gap: 2px; }
 .wa-skills-toggle strong { color: #345140; font-size: 10px; }
 .wa-skills-toggle small { color: #78877d; font-size: 9px; line-height: 1.45; }
-.wa-skills-token-count { align-self: center; margin-left: auto; color: #27734c; background: #eaf6ed; border: 1px solid #dceee1; border-radius: 999px; padding: 5px 9px; font-size: 9px; font-weight: 750; }
 
 /* Skills gallery and Markdown import */
 .wa-skills-actions { flex-wrap: wrap; margin-top: 12px; }
@@ -873,7 +869,6 @@ a { color: inherit; text-decoration: none; }
 .wa-skills-section-heading { align-items: flex-start; }
 .wa-skills-section-heading-text { min-width: 0; flex: 1; }
 .wa-skills-section.is-closed .wa-skills-section-heading { margin-bottom: 10px; }
-.wa-skills-section.is-closed .wa-skills-meters { margin-bottom: 0; }
 .wa-skills-section-toggle { display: inline-flex; min-height: 32px; flex: 0 0 auto; align-items: center; gap: 6px; padding: 7px 10px; color: #27734c; background: #eaf6ed; border: 1px solid #dceee1; border-radius: 999px; font-size: 9px; font-weight: 750; cursor: pointer; }
 .wa-skills-section-toggle:hover { background: #def1e4; }
 .wa-skills-section-toggle svg { transition: transform 150ms ease; }
