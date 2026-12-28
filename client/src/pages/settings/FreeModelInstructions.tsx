@@ -7,7 +7,7 @@ import { EXTERNAL_BUSINESS_PROMPT, EXTERNAL_SKILL_PROMPT } from "@/lib/externalA
 
 type MarkdownDraft = { name: string; description: string; content: string; triggers: string; alwaysActive: boolean };
 
-function CopyPromptButton({ prompt }: { prompt: string }) {
+function CopyPromptButton({ prompt, label }: { prompt: string; label: string }) {
   const [copied, setCopied] = useState(false);
   const copyPrompt = async () => {
     try {
@@ -19,7 +19,7 @@ function CopyPromptButton({ prompt }: { prompt: string }) {
       toast.error("No se pudo copiar automáticamente", { description: "Selecciona el texto del prompt y cópialo manualmente." });
     }
   };
-  return <button type="button" className="wa-secondary-button" onClick={() => void copyPrompt()}>{copied ? <Check size={14} /> : <Copy size={14} />} {copied ? "¡Copiado!" : "Copiar prompt"}</button>;
+  return <button type="button" className="wa-free-copy-button" onClick={() => void copyPrompt()} aria-label={copied ? "¡Copiado!" : label} title={copied ? "¡Copiado!" : label}>{copied ? <Check size={14} /> : <Copy size={14} />}</button>;
 }
 
 async function importMarkdownDrafts(file: File | undefined): Promise<MarkdownDraft[]> {
@@ -95,8 +95,8 @@ export default function FreeModelInstructions() {
           <AddHabilidadButton />
         </div>
         <div className="wa-free-route-prompt">
+          <CopyPromptButton prompt={EXTERNAL_SKILL_PROMPT} label="Copiar prompt de habilidad" />
           <pre className="wa-skills-external-prompt">{EXTERNAL_SKILL_PROMPT}</pre>
-          <div className="wa-knowledge-import-actions"><CopyPromptButton prompt={EXTERNAL_SKILL_PROMPT} /></div>
         </div>
       </div>
     </section>
@@ -113,8 +113,8 @@ export default function FreeModelInstructions() {
           <AddFichaButton />
         </div>
         <div className="wa-free-route-prompt">
+          <CopyPromptButton prompt={EXTERNAL_BUSINESS_PROMPT} label="Copiar prompt de datos del negocio" />
           <pre className="wa-skills-external-prompt">{EXTERNAL_BUSINESS_PROMPT}</pre>
-          <div className="wa-knowledge-import-actions"><CopyPromptButton prompt={EXTERNAL_BUSINESS_PROMPT} /></div>
         </div>
       </div>
     </section>
