@@ -194,8 +194,7 @@ export default function AgentKnowledge() {
 
     {!supabase && <div className="wa-knowledge-inline-note"><CircleAlert size={15} /> Conecta Supabase para guardar este conocimiento.</div>}
 
-    <section className="wa-knowledge-section" aria-labelledby="agent-skills-section-title">
-      <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">01</span><div><h3 id="agent-skills-section-title">Habilidades del agente</h3><p>Reglas fijas de comportamiento con las que opera el agente. No son los datos de tu negocio.</p></div></div>
+    <section aria-labelledby="agent-skills-title">
       <AgentSkillsEditor reloadKey={skillsReloadKey} />
     </section>
 
