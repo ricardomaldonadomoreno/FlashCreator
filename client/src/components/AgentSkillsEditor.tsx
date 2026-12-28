@@ -13,6 +13,7 @@ type Skill = {
   alwaysActive: boolean;
   isActive: boolean;
   position: number;
+  sourceTemplateId?: string | null;
   updatedAt?: string | null;
   estimatedTokens?: number;
 };
@@ -27,6 +28,8 @@ type GalleryTemplate = {
   category: string;
   isOfficial: boolean;
   isMine: boolean;
+  isInstalled?: boolean;
+  sourceSkillId?: string | null;
   installs: number;
   estimatedTokens?: number;
 };
@@ -61,8 +64,11 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
 
   useEffect(() => {
     if (!supabase) return;
-    void apiRequest<{ skills: Skill[]; migrated: boolean }>("/api/agent-skills")
-      .then(result => {
+    void Promise.all([
+      apiRequest<{ skills: Skill[]; migrated: boolean }>("/api/agent-skills"),
+      apiRequest<{ templates: GalleryTemplate[] }>("/api/agent-skill-templates").catch(() => ({ templates: [] as GalleryTemplate[] })),
+    ])
+      .then(([result, galleryResult]) => {
         // Las fichas del negocio ("Conocimiento: …") comparten el guardado
         // pero NO son habilidades: se muestran solo en Datos del negocio.
         // Aquí quedan únicamente las reglas fijas de comportamiento.
@@ -70,13 +76,12 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         setSkills(behaviorSkills);
         setSavedSkills(behaviorSkills);
         setMigrated(result.migrated);
+        setGallery(galleryResult.templates);
+        setPublishedIds(galleryResult.templates.filter(template => template.sourceSkillId && behaviorSkills.some(skill => skill.id === template.sourceSkillId)).map(template => template.sourceSkillId as string));
         setExpandedId(null);
       })
       .catch(error => toast.error("No se pudieron cargar las habilidades", { description: error instanceof Error ? error.message : "Revisa el servidor." }))
       .finally(() => setLoading(false));
-    void apiRequest<{ templates: GalleryTemplate[] }>("/api/agent-skill-templates")
-      .then(result => setGallery(result.templates))
-      .catch(() => setGallery([]));
   }, [reloadKey]);
 
   const dirtyIds = skills.filter(skill => {
@@ -138,16 +143,16 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   };
 
   const installTemplate = async (template: GalleryTemplate) => {
-    if (galleryBusyId) return;
+    if (galleryBusyId || template.isInstalled) return;
     setGalleryBusyId(template.id);
     try {
-      const result = await apiRequest<{ skill: Skill }>(`/api/agent-skill-templates/${template.id}/install`, { method: "POST", body: JSON.stringify({}) });
-      setSkills(current => [...current, result.skill]);
-      setSavedSkills(current => [...current, result.skill]);
-      setGallery(current => current.map(item => item.id === template.id ? { ...item, installs: item.installs + 1 } : item));
+      const result = await apiRequest<{ skill: Skill; alreadyInstalled?: boolean }>(`/api/agent-skill-templates/${template.id}/install`, { method: "POST", body: JSON.stringify({}) });
+      setSkills(current => current.some(skill => skill.id === result.skill.id) ? current : [...current, result.skill]);
+      setSavedSkills(current => current.some(skill => skill.id === result.skill.id) ? current : [...current, result.skill]);
+      setGallery(current => current.map(item => item.id === template.id ? { ...item, installs: result.alreadyInstalled ? item.installs : item.installs + 1, isInstalled: true } : item));
       setSectionOpen(true);
       setExpandedId(result.skill.id ?? null);
-      toast.success("Habilidad instalada", { description: `“${result.skill.name}” ya está en tu lista. Ajústala a tu negocio cuando quieras.` });
+      toast.success(result.alreadyInstalled ? "Ya estaba instalada" : "Habilidad instalada", { description: result.alreadyInstalled ? `“${result.skill.name}” ya estaba en tu lista; no se duplicó.` : `“${result.skill.name}” ya está en tu lista. Ajústala a tu negocio cuando quieras.` });
     } catch (installError) {
       toast.error("No se pudo instalar", { description: installError instanceof Error ? installError.message : "Inténtalo de nuevo." });
     } finally {
@@ -248,6 +253,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
                 <label className="wa-skills-toggle"><input type="checkbox" checked={skill.isActive} onChange={event => updateSkill(key, "isActive", event.target.checked)} /><span><strong>Encendida</strong><small>Apágala para desactivarla sin borrarla.</small></span></label>
               </div>
               <div className="wa-knowledge-product-actions"><button type="button" className="wa-knowledge-remove" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>{skill.id && <button type="button" className="wa-secondary-button" onClick={() => void publishSkill(skill)} disabled={galleryBusyId === skill.id}><Globe2 size={14} /> {publishedIds.includes(skill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}<button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar</button></div>
+              {skill.id && publishedIds.includes(skill.id) && <p className="wa-knowledge-example">Esta habilidad ya está compartida en la galería pública.</p>}
             </div>}
           </article>;
         })}
@@ -278,11 +284,11 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         <div className="wa-skills-gallery-heading"><strong>Galería social</strong><span>Plantillas de la comunidad y oficiales. Instala solo las que te sirvan; nada viene activado por defecto.</span></div>
         {gallery.length === 0 ? <p className="wa-knowledge-import-empty">La galería está vacía por ahora. Publica una de tus habilidades para compartirla.</p> : <div className="wa-skills-gallery-grid">
           {gallery.map(template => <article className="wa-skills-gallery-card" key={template.id}>
-            <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}</div>
+            <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}{template.isInstalled && <span className="wa-skills-gallery-badge is-installed">Instalada</span>}</div>
             <h4>{template.name}</h4>
             <p>{template.description || "Sin descripción."}</p>
             <small>{template.installs} instalaciones{template.alwaysActive ? " · Siempre activa" : ""}</small>
-            <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : "Instalar en mi cuenta"}</button>
+            <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id || Boolean(template.isInstalled)}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : template.isInstalled ? "Ya instalada" : "Instalar en mi cuenta"}</button>
           </article>)}
         </div>}
       </div>}

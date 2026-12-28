@@ -885,6 +885,7 @@ a { color: inherit; text-decoration: none; }
 .wa-skills-gallery-category { color: #27734c; background: #eaf6ed; border: 1px solid #dceee1; border-radius: 999px; padding: 3px 8px; font-size: 8px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
 .wa-skills-gallery-badge { color: #795a25; background: #fff8e8; border: 1px solid #f0e2bd; border-radius: 999px; padding: 3px 8px; font-size: 8px; font-weight: 800; }
 .wa-skills-gallery-badge.is-mine { color: #345140; background: #eef4f0; border-color: #dceee1; }
+.wa-skills-gallery-badge.is-installed { color: #145f40; background: #e6f4ec; border-color: #bfe3cf; }
 .wa-skills-gallery-card h4 { margin: 0; color: #294536; font-size: 12px; line-height: 1.35; }
 .wa-skills-gallery-card p { margin: 0; color: #5f7265; font-size: 10px; line-height: 1.55; }
 .wa-skills-gallery-card small { color: #78877d; font-size: 9px; line-height: 1.45; }
@@ -1370,6 +1371,7 @@ a { color: inherit; text-decoration: none; }
 .dark .wa-skills-gallery-category { color: #f08a67; background: #2b211c; border-color: #4a342a; }
 .dark .wa-skills-gallery-badge { color: #e8cf9a; background: #2b2413; border-color: #4a3d1e; }
 .dark .wa-skills-gallery-badge.is-mine { color: #c9c0b0; background: #1a1917; border-color: #2e2b27; }
+.dark .wa-skills-gallery-badge.is-installed { color: #8fce9b; background: #1d2b1f; border-color: #2e4a35; }
 .dark .wa-skills-gallery-card h4 { color: #ede8de; }
 .dark .wa-skills-gallery-card p { color: #c9c0b0; }
 .dark .wa-skills-gallery-card small { color: #a89f92; }

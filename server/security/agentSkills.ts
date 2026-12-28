@@ -8,6 +8,7 @@ export type AgentSkill = {
   always_active: boolean;
   is_active: boolean;
   position: number;
+  source_template_id?: string | null;
   created_at?: string;
   updated_at?: string;
 };

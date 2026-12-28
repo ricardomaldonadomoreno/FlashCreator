@@ -494,13 +494,17 @@ function productView(row: AgentProduct) {
 }
 
 function skillView(row: AgentSkill) {
-  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, isActive: row.is_active, position: row.position, updatedAt: row.updated_at ?? null, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
+  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, isActive: row.is_active, position: row.position, sourceTemplateId: row.source_template_id ?? null, updatedAt: row.updated_at ?? null, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
 }
 
 async function loadAgentSkills(db: Supabase, ownerId: string): Promise<AgentSkill[]> {
+  const withOrigin = await db.from("agent_skills").select("id,owner_id,name,description,content,triggers,always_active,is_active,position,source_template_id,created_at,updated_at").eq("owner_id", ownerId).order("position", { ascending: true });
+  if (!withOrigin.error && withOrigin.data) return withOrigin.data as AgentSkill[];
+  // Compatibilidad previa a la migración 20261227230000_skill_template_origin:
+  // si la columna aún no existe, se carga sin origen en vez de fallar.
   const { data, error } = await db.from("agent_skills").select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").eq("owner_id", ownerId).order("position", { ascending: true });
   if (error || !data) return [];
-  return data as AgentSkill[];
+  return (data as AgentSkill[]).map(skill => ({ ...skill, source_template_id: null }));
 }
 
 type SkillTemplate = {
@@ -521,7 +525,7 @@ type SkillTemplate = {
 };
 
 function templateView(row: SkillTemplate) {
-  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, category: row.category, isOfficial: row.is_official, installs: row.installs ?? 0, isMine: false, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
+  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, category: row.category, isOfficial: row.is_official, installs: row.installs ?? 0, isMine: false, isInstalled: false, sourceSkillId: row.source_skill_id ?? null, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
 }
 
 async function ensureOfficialSkillTemplates(db: Supabase) {
@@ -925,9 +929,12 @@ export function registerApiRoutes(app: Express) {
       is_active: req.body?.isActive !== false,
       position: Number.isInteger(req.body?.position) ? req.body.position : existing.length,
     };
-    const { data, error } = await auth.db.from("agent_skills").insert(values).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
-    if (error || !data) return jsonError(res, 500, "No se pudo crear la habilidad.");
-    return res.status(201).json({ skill: skillView(data as AgentSkill) });
+    const created = await auth.db.from("agent_skills").insert(values).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,source_template_id,created_at,updated_at").single();
+    if (!created.error && created.data) return res.status(201).json({ skill: skillView(created.data as AgentSkill) });
+    // Pre-migración: la columna aún no existe; se crea sin origen.
+    const fallback = await auth.db.from("agent_skills").insert(values).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
+    if (fallback.error || !fallback.data) return jsonError(res, 500, "No se pudo crear la habilidad.");
+    return res.status(201).json({ skill: skillView({ ...(fallback.data as AgentSkill), source_template_id: null }) });
   }));
 
   app.put("/api/agent-skills/:id", asyncRoute(async (req, res) => {
@@ -945,9 +952,12 @@ export function registerApiRoutes(app: Express) {
       position: Number.isInteger(req.body?.position) ? req.body.position : 0,
       updated_at: new Date().toISOString(),
     };
-    const { data, error } = await auth.db.from("agent_skills").update(values).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
-    if (error || !data) return jsonError(res, 500, "No se pudo guardar la habilidad.");
-    return res.json({ skill: skillView(data as AgentSkill) });
+    const updated = await auth.db.from("agent_skills").update(values).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,source_template_id,created_at,updated_at").single();
+    if (!updated.error && updated.data) return res.json({ skill: skillView(updated.data as AgentSkill) });
+    // Pre-migración: se guarda sin leer el origen; no se toca source_template_id.
+    const fallback = await auth.db.from("agent_skills").update(values).eq("id", req.params.id).eq("owner_id", auth.id).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
+    if (fallback.error || !fallback.data) return jsonError(res, 500, "No se pudo guardar la habilidad.");
+    return res.json({ skill: skillView({ ...(fallback.data as AgentSkill), source_template_id: typeof req.body?.sourceTemplateId === "string" ? req.body.sourceTemplateId : null }) });
   }));
 
   app.delete("/api/agent-skills/:id", asyncRoute(async (req, res) => {
@@ -964,7 +974,8 @@ export function registerApiRoutes(app: Express) {
     await ensureOfficialSkillTemplates(auth.db);
     const { data, error } = await auth.db.from("agent_skill_templates").select("id,owner_id,source_skill_id,name,description,content,triggers,always_active,category,is_official,is_published,installs,created_at,updated_at").eq("is_published", true).order("is_official", { ascending: false }).order("installs", { ascending: false }).order("created_at", { ascending: false });
     if (error) return jsonError(res, 500, "No se pudo cargar la galería de habilidades.");
-    const templates = ((data ?? []) as SkillTemplate[]).map(row => ({ ...templateView(row), isMine: row.owner_id === auth.id }));
+    const installedTemplateIds = new Set((await loadAgentSkills(auth.db, auth.id)).map(skill => skill.source_template_id).filter(Boolean) as string[]);
+    const templates = ((data ?? []) as SkillTemplate[]).map(row => ({ ...templateView(row), isMine: row.owner_id === auth.id, isInstalled: installedTemplateIds.has(row.id) }));
     return res.json({ templates });
   }));
 
@@ -1006,11 +1017,11 @@ export function registerApiRoutes(app: Express) {
     if (existing) {
       const { data, error } = await auth.db.from("agent_skill_templates").update(values).eq("id", existing.id).eq("owner_id", auth.id).select("id,owner_id,source_skill_id,name,description,content,triggers,always_active,category,is_official,is_published,installs,created_at,updated_at").single();
       if (error || !data) return jsonError(res, 500, "No se pudo publicar la habilidad.");
-      return res.json({ template: { ...templateView(data as SkillTemplate), isMine: true } });
+      return res.json({ template: { ...templateView(data as SkillTemplate), isMine: true, isInstalled: true } });
     }
     const { data, error } = await auth.db.from("agent_skill_templates").insert(values).select("id,owner_id,source_skill_id,name,description,content,triggers,always_active,category,is_official,is_published,installs,created_at,updated_at").single();
     if (error || !data) return jsonError(res, 500, "No se pudo publicar la habilidad.");
-    return res.status(201).json({ template: { ...templateView(data as SkillTemplate), isMine: true } });
+    return res.status(201).json({ template: { ...templateView(data as SkillTemplate), isMine: true, isInstalled: true } });
   }));
 
   app.post("/api/agent-skill-templates/:id/install", asyncRoute(async (req, res) => {
@@ -1019,9 +1030,19 @@ export function registerApiRoutes(app: Express) {
     const { data: template } = await auth.db.from("agent_skill_templates").select("*").eq("id", req.params.id).eq("is_published", true).maybeSingle();
     if (!template) return jsonError(res, 404, "No se encontró la plantilla en la galería.");
     const existing = await loadAgentSkills(auth.db, auth.id);
-    const values = { owner_id: auth.id, name: template.name, description: template.description, content: template.content, triggers: template.triggers, always_active: template.always_active, is_active: true, position: existing.length };
-    const { data, error } = await auth.db.from("agent_skills").insert(values).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
-    if (error || !data) return jsonError(res, 500, "No se pudo instalar la habilidad.");
+    const alreadyInstalled = existing.find(skill => skill.source_template_id === template.id);
+    if (alreadyInstalled) return res.status(200).json({ skill: skillView(alreadyInstalled), alreadyInstalled: true });
+    const baseValues = { owner_id: auth.id, name: template.name, description: template.description, content: template.content, triggers: template.triggers, always_active: template.always_active, is_active: true, position: existing.length };
+    const withOrigin = await auth.db.from("agent_skills").insert({ ...baseValues, source_template_id: template.id }).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,source_template_id,created_at,updated_at").single();
+    const data = withOrigin.data;
+    const error = withOrigin.error;
+    if (error || !data) {
+      // Compatibilidad previa a la migración: se instala sin origen y no se bloquea.
+      const fallback = await auth.db.from("agent_skills").insert(baseValues).select("id,owner_id,name,description,content,triggers,always_active,is_active,position,created_at,updated_at").single();
+      if (fallback.error || !fallback.data) return jsonError(res, 500, "No se pudo instalar la habilidad.");
+      await auth.db.from("agent_skill_templates").update({ installs: (template.installs ?? 0) + 1 }).eq("id", template.id);
+      return res.status(201).json({ skill: skillView({ ...(fallback.data as AgentSkill), source_template_id: null }) });
+    }
     await auth.db.from("agent_skill_templates").update({ installs: (template.installs ?? 0) + 1 }).eq("id", template.id);
     return res.status(201).json({ skill: skillView(data as AgentSkill) });
   }));
