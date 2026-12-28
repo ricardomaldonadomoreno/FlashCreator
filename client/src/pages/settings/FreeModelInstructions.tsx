@@ -53,23 +53,38 @@ function AddHabilidadButton() {
 
 function AddFichaButton() {
   const [busy, setBusy] = useState(false);
-  const add = async (file: File | undefined) => {
-    if (!file || busy || !supabase) return;
+  const add = async (files: FileList | File[] | null | undefined) => {
+    const fileList = files ? Array.from(files) : [];
+    if (!fileList.length || busy || !supabase) return;
     setBusy(true);
     try {
-      const drafts = await importMarkdownDrafts(file);
-      for (const draft of drafts) {
-        const name = /^conocimiento:/i.test(draft.name.trim()) ? draft.name : `Conocimiento: ${draft.name}`;
-        await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, alwaysActive: false, isActive: true }) });
+      let createdCount = 0;
+      const failedFiles: string[] = [];
+      for (const file of fileList) {
+        try {
+          const drafts = await importMarkdownDrafts(file);
+          for (const draft of drafts) {
+            const name = /^conocimiento:/i.test(draft.name.trim()) ? draft.name : `Conocimiento: ${draft.name}`;
+            await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, alwaysActive: false, isActive: true }) });
+            createdCount += 1;
+          }
+        } catch {
+          failedFiles.push(file.name);
+        }
       }
-      toast.success("Ficha agregada", { description: `${drafts.length} ficha${drafts.length === 1 ? "" : "s"} en Datos del negocio. No se usó tu modelo.` });
+      if (createdCount) {
+        toast.success("Fichas agregadas", { description: `${createdCount} ficha${createdCount === 1 ? "" : "s"} desde ${fileList.length} archivo${fileList.length === 1 ? "" : "s"} en Datos del negocio. No se usó tu modelo.` });
+      }
+      if (failedFiles.length) {
+        toast.error(failedFiles.length === fileList.length ? "No se pudo agregar ninguna ficha" : "Algunas fichas no se agregaron", { description: `Revisa que sean .md válidos: ${failedFiles.join(", ")}.` });
+      }
     } catch (error) {
       toast.error("No se pudo agregar la ficha", { description: error instanceof Error ? error.message : "Revisa que sea un .md válido." });
     } finally {
       setBusy(false);
     }
   };
-  return <label className={`wa-secondary-button ${busy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {busy ? "Agregando…" : "Agregar ficha"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={busy || !supabase} onChange={event => { void add(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>;
+  return <label className={`wa-secondary-button ${busy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {busy ? "Agregando…" : "Agregar ficha"}<input type="file" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={busy || !supabase} onChange={event => { void add(event.target.files); event.currentTarget.value = ""; }} /></label>;
 }
 
 export default function FreeModelInstructions() {

@@ -81,26 +81,44 @@ export default function AgentKnowledge() {
     }
   };
 
-  const addSkillFile = async (file: File | undefined) => {
-    if (!file || addSkillFileBusy) return;
+  const addSkillFile = async (files: FileList | File[] | null | undefined) => {
+    const fileList = files ? Array.from(files) : [];
+    if (!fileList.length || addSkillFileBusy) return;
     setAddSkillFileBusy(true);
     try {
-      const markdown = await file.text();
-      if (!markdown.trim()) throw new Error("El archivo está vacío.");
-      const result = await apiRequest<{ draft: Omit<KnowledgeSkillSuggestion, "isActive">; drafts?: Array<Omit<KnowledgeSkillSuggestion, "isActive">> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: file.name }) });
-      const drafts = result.drafts?.length ? result.drafts : [result.draft];
       const created: BusinessCard[] = [];
-      for (const draft of drafts) {
-        const name = /^conocimiento:/i.test(draft.name.trim()) ? draft.name : `Conocimiento: ${draft.name}`;
-        await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, alwaysActive: false, isActive: true }) });
-        created.push({ name, description: draft.description, content: draft.content, triggers: draft.triggers });
+      const failedFiles: string[] = [];
+      for (const file of fileList) {
+        try {
+          const markdown = await file.text();
+          if (!markdown.trim()) throw new Error("El archivo está vacío.");
+          const result = await apiRequest<{ draft: Omit<KnowledgeSkillSuggestion, "isActive">; drafts?: Array<Omit<KnowledgeSkillSuggestion, "isActive">> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: file.name }) });
+          const drafts = result.drafts?.length ? result.drafts : [result.draft];
+          for (const draft of drafts) {
+            const name = /^conocimiento:/i.test(draft.name.trim()) ? draft.name : `Conocimiento: ${draft.name}`;
+            await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, alwaysActive: false, isActive: true }) });
+            created.push({ name, description: draft.description, content: draft.content, triggers: draft.triggers });
+          }
+        } catch {
+          failedFiles.push(file.name);
+        }
       }
-      setBusinessCards(current => {
-        const seen = new Set(current.map(card => card.name));
-        return [...created.filter(card => !seen.has(card.name)), ...current];
-      });
-      setSkillsReloadKey(key => key + 1);
-      toast.success("Fichas agregadas", { description: `${created.length} ficha${created.length === 1 ? "" : "s"} en Datos del negocio. No se usó tu modelo.` });
+      if (created.length) {
+        setBusinessCards(current => {
+          const seen = new Set(current.map(card => card.name));
+          return [...created.filter(card => !seen.has(card.name)), ...current];
+        });
+        setSkillsReloadKey(key => key + 1);
+      }
+      if (created.length) {
+        toast.success("Fichas agregadas", { description: `${created.length} ficha${created.length === 1 ? "" : "s"} desde ${fileList.length} archivo${fileList.length === 1 ? "" : "s"} en Datos del negocio. No se usó tu modelo.` });
+      }
+      if (failedFiles.length) {
+        toast.error(failedFiles.length === fileList.length ? "No se pudo agregar ninguna ficha" : "Algunas fichas no se agregaron", { description: `Revisa que sean .md válidos: ${failedFiles.join(", ")}.` });
+      }
+      if (!created.length && !failedFiles.length) {
+        toast.error("No se pudo agregar la ficha", { description: "Revisa que sea un .md válido." });
+      }
     } catch (error) {
       toast.error("No se pudo agregar la ficha", { description: error instanceof Error ? error.message : "Revisa que sea un .md válido." });
     } finally {
@@ -200,7 +218,7 @@ export default function AgentKnowledge() {
 
     <section className="wa-knowledge-section" id="business-library" aria-labelledby="business-library-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-library-title">Datos del negocio</h3><p>La biblioteca de lo que tu negocio vende y ofrece. Se crea desde “Completar con información” como fichas por tema, incluidos productos, y el agente las carga solo cuando el cliente pregunta por ese tema.</p></div></div>
-      <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><span className="wa-knowledge-import-toolbar-actions"><label className={`wa-secondary-button ${addSkillFileBusy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {addSkillFileBusy ? "Agregando…" : "Agregar ficha"}<input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={addSkillFileBusy || !supabase} onChange={event => { void addSkillFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></span></div>
+      <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><span className="wa-knowledge-import-toolbar-actions"><label className={`wa-secondary-button ${addSkillFileBusy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {addSkillFileBusy ? "Agregando…" : "Agregar ficha"}<input type="file" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={addSkillFileBusy || !supabase} onChange={event => { void addSkillFile(event.target.files); event.currentTarget.value = ""; }} /></label><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></span></div>
       {importOpen && <div className="wa-knowledge-importer">
         <p className="wa-knowledge-inline-note" role="note"><CircleAlert size={15} /><span>Si usas modelo free puede que no funcione. Usa las instrucciones: <Link href="/ajustes/conocimiento/modelos-free">/ajustes/conocimiento/modelos-free</Link></span></p>
         <label className="wa-form-field"><span className="wa-field-label">Enlace público, texto o archivo del negocio</span><textarea maxLength={30000} value={importSource} onChange={event => setImportSource(event.target.value)} placeholder="Pega una URL pública (https://…) o copia aquí la información del negocio." rows={4} /><span className="wa-knowledge-example">El agente extrae los datos de este texto y los maqueta en Markdown como fichas del negocio. Si pegas la página principal de tu sitio, también revisamos sus subpáginas del mismo sitio. La página debe ser pública y accesible sin iniciar sesión. También puedes subir un archivo .txt o .md.</span></label>
