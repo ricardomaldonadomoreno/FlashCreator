@@ -849,6 +849,19 @@ a { color: inherit; text-decoration: none; }
 .wa-skills-toggle span { display: flex; flex-direction: column; gap: 2px; }
 .wa-skills-toggle strong { color: #345140; font-size: 10px; }
 .wa-skills-toggle small { color: #78877d; font-size: 9px; line-height: 1.45; }
+.wa-skills-card-head { display: flex; align-items: center; gap: 11px; padding: 10px 12px; }
+.wa-skills-edit-button { flex: 0 0 auto; min-height: 32px; }
+.wa-skills-card-tools { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; padding: 0 12px 11px; }
+.wa-skills-toggle-compact { min-width: 190px; padding: 8px 10px; }
+.wa-skills-publish-button { align-self: center; min-height: 32px; }
+.wa-skills-remove-button { align-self: center; padding: 6px 2px; }
+@media (max-width: 620px) {
+  .wa-skills-card-head { flex-wrap: wrap; gap: 8px; padding: 9px; }
+  .wa-skills-card-head .wa-knowledge-product-summary { flex-basis: calc(100% - 80px); }
+  .wa-skills-card-tools { padding: 0 9px 10px; }
+  .wa-skills-toggle-compact { min-width: 0; flex-basis: calc(50% - 4px); }
+  .wa-skills-publish-button, .wa-skills-remove-button { flex-basis: 100%; justify-content: center; }
+}
 
 /* Skills gallery and Markdown import */
 .wa-skills-actions { flex-wrap: wrap; margin-top: 12px; }

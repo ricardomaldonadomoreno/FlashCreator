@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, ChevronDown, CircleAlert, Download, Github, Globe2, Plus, Save, Sparkles, Star, Trash2 } from "lucide-react";
+import { Bot, ChevronDown, CircleAlert, Download, Github, Globe2, Pencil, Plus, Save, Sparkles, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -248,12 +248,18 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
           const isExpanded = expandedId === key;
           const isDirty = !saved || skillContent(skill) !== skillContent(saved);
           return <article className={`wa-knowledge-product ${isExpanded ? "is-expanded" : ""} ${!skill.isActive ? "is-disabled-skill" : ""}`} key={key}>
-            <button type="button" className="wa-knowledge-product-toggle" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : key)}>
+            <div className="wa-skills-card-head">
               <span className="wa-knowledge-product-number">{String(index + 1).padStart(2, "0")}</span>
               <span className="wa-knowledge-product-summary"><strong>{skill.name.trim() || `Habilidad ${index + 1}`}</strong><small>{skill.description.trim() || "Sin descripción"}</small></span>
               <span className={`wa-knowledge-product-badge ${!skill.isActive ? "is-empty" : skill.alwaysActive ? "is-saved" : isDirty ? "is-pending" : "is-saved"}`}>{!skill.isActive ? "Apagada" : skill.alwaysActive ? "Siempre activa" : isDirty ? "Sin guardar" : "Guardada"}</span>
-              <ChevronDown size={17} className="wa-knowledge-chevron" />
-            </button>
+              <button type="button" className="wa-secondary-button wa-skills-edit-button" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : key)}><Pencil size={13} /> {isExpanded ? "Cerrar" : "Editar"}</button>
+            </div>
+            <div className="wa-skills-card-tools">
+              <label className="wa-skills-toggle wa-skills-toggle-compact"><input type="checkbox" checked={skill.alwaysActive} onChange={event => updateSkill(key, "alwaysActive", event.target.checked)} /><span><strong>Siempre activa</strong><small>Va en todas las respuestas. Solo reglas base cortas.</small></span></label>
+              <label className="wa-skills-toggle wa-skills-toggle-compact"><input type="checkbox" checked={skill.isActive} onChange={event => updateSkill(key, "isActive", event.target.checked)} /><span><strong>Encendida</strong><small>Apágala para desactivarla sin borrarla.</small></span></label>
+              {skill.id && <button type="button" className="wa-secondary-button wa-skills-publish-button" onClick={() => void publishSkill(skill)} disabled={galleryBusyId === skill.id}><Globe2 size={14} /> {publishedIds.includes(skill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}
+              <button type="button" className="wa-knowledge-remove wa-skills-remove-button" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>
+            </div>
             {isExpanded && <div className="wa-knowledge-product-body">
               <div className="wa-knowledge-product-grid">
                 <Field label="Nombre" hint="Título corto que el agente ve en su índice." className="span-two"><input maxLength={120} value={skill.name} onChange={event => updateSkill(key, "name", event.target.value)} placeholder="Ej. Manejo de objeciones de precio" /></Field>
@@ -261,11 +267,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
                 <Field label="Palabras clave" hint="Separadas por comas. Si el cliente las menciona, se carga el contenido completo." className="span-two"><input maxLength={1000} value={skill.triggers} onChange={event => updateSkill(key, "triggers", event.target.value)} placeholder="Ej. precio, caro, descuento, oferta" /></Field>
                 <Field label="Contenido de la habilidad" hint="Las reglas completas. Solo se envía al modelo cuando la habilidad está activa en esa conversación." className="span-two"><textarea maxLength={20000} value={skill.content} onChange={event => updateSkill(key, "content", event.target.value)} placeholder="Escribe aquí las reglas, pasos o tono de esta habilidad…" rows={6} /><CharacterCount value={skill.content} limit={20000} /></Field>
               </div>
-              <div className="wa-skills-toggles">
-                <label className="wa-skills-toggle"><input type="checkbox" checked={skill.alwaysActive} onChange={event => updateSkill(key, "alwaysActive", event.target.checked)} /><span><strong>Siempre activa</strong><small>Su contenido va en todas las respuestas. Úsala solo para reglas base cortas.</small></span></label>
-                <label className="wa-skills-toggle"><input type="checkbox" checked={skill.isActive} onChange={event => updateSkill(key, "isActive", event.target.checked)} /><span><strong>Encendida</strong><small>Apágala para desactivarla sin borrarla.</small></span></label>
-              </div>
-              <div className="wa-knowledge-product-actions"><button type="button" className="wa-knowledge-remove" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>{skill.id && <button type="button" className="wa-secondary-button" onClick={() => void publishSkill(skill)} disabled={galleryBusyId === skill.id}><Globe2 size={14} /> {publishedIds.includes(skill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}<button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar</button></div>
+              <div className="wa-knowledge-product-actions"><button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar editor</button></div>
               {skill.id && publishedIds.includes(skill.id) && <p className="wa-knowledge-example">Esta habilidad ya está compartida en la galería pública.</p>}
             </div>}
           </article>;
