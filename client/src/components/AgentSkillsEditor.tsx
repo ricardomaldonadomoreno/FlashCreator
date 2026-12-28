@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, ChevronDown, CircleAlert, Download, Github, Globe2, Plus, Save, Sparkles, Trash2 } from "lucide-react";
+import { Bot, ChevronDown, CircleAlert, Download, Github, Globe2, Plus, Save, Sparkles, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 
@@ -31,8 +31,12 @@ type GalleryTemplate = {
   isInstalled?: boolean;
   sourceSkillId?: string | null;
   installs: number;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   estimatedTokens?: number;
 };
+
+type GalleryFilter = "all" | "popular" | "new" | "not-installed";
 
 const blankSkill = (position: number): Skill => ({
   position,
@@ -57,6 +61,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   const [error, setError] = useState("");
   const [gallery, setGallery] = useState<GalleryTemplate[]>([]);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [galleryFilter, setGalleryFilter] = useState<GalleryFilter>("all");
   const [galleryBusyId, setGalleryBusyId] = useState<string | null>(null);
   const [publishedIds, setPublishedIds] = useState<string[]>([]);
   const [githubUrl, setGithubUrl] = useState("");
@@ -90,6 +95,13 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   });
   const deletedIds = savedSkills.filter(saved => saved.id && !skills.some(skill => skill.id === saved.id)).map(skill => skill.id as string);
   const hasChanges = dirtyIds.length > 0 || deletedIds.length > 0;
+  const visibleGallery = gallery
+    .filter(template => galleryFilter !== "not-installed" || !template.isInstalled)
+    .sort((a, b) => {
+      if (galleryFilter === "popular") return b.installs - a.installs || String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? ""));
+      if (galleryFilter === "new") return String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || b.installs - a.installs;
+      return 0;
+    });
 
   const updateSkill = (key: string, field: keyof Skill, value: string | boolean) => {
     setSkills(current => current.map(skill => skillKey(skill) === key ? { ...skill, [field]: value } : skill));
@@ -281,13 +293,19 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       </div>
 
       {galleryOpen && <div className="wa-skills-gallery" aria-label="Galería social de habilidades">
-        <div className="wa-skills-gallery-heading"><strong>Galería social</strong><span>Plantillas de la comunidad y oficiales. Instala solo las que te sirvan; nada viene activado por defecto.</span></div>
-        {gallery.length === 0 ? <p className="wa-knowledge-import-empty">La galería está vacía por ahora. Publica una de tus habilidades para compartirla.</p> : <div className="wa-skills-gallery-grid">
-          {gallery.map(template => <article className="wa-skills-gallery-card" key={template.id}>
-            <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}{template.isInstalled && <span className="wa-skills-gallery-badge is-installed">Instalada</span>}</div>
+        <div className="wa-skills-gallery-heading"><strong>Galería social</strong><span>Plantillas de la comunidad y oficiales. La estrella cuenta las instalaciones. Instala solo las que te sirvan; nada viene activado por defecto.</span></div>
+        <div className="wa-skills-gallery-filters" role="group" aria-label="Filtrar galería">
+          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "all" ? "is-active" : ""}`} aria-pressed={galleryFilter === "all"} onClick={() => setGalleryFilter("all")}>Todas</button>
+          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "popular" ? "is-active" : ""}`} aria-pressed={galleryFilter === "popular"} onClick={() => setGalleryFilter("popular")}>Populares</button>
+          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "new" ? "is-active" : ""}`} aria-pressed={galleryFilter === "new"} onClick={() => setGalleryFilter("new")}>Nuevas</button>
+          <button type="button" className={`wa-skills-gallery-filter ${galleryFilter === "not-installed" ? "is-active" : ""}`} aria-pressed={galleryFilter === "not-installed"} onClick={() => setGalleryFilter("not-installed")}>No instaladas</button>
+        </div>
+        {gallery.length === 0 ? <p className="wa-knowledge-import-empty">La galería está vacía por ahora. Publica una de tus habilidades para compartirla.</p> : visibleGallery.length === 0 ? <p className="wa-knowledge-import-empty">No hay habilidades con este filtro.</p> : <div className="wa-skills-gallery-grid">
+          {visibleGallery.map(template => <article className="wa-skills-gallery-card" key={template.id}>
+            <div className="wa-skills-gallery-card-head"><span className="wa-skills-gallery-category">{template.category}</span>{template.isOfficial && <span className="wa-skills-gallery-badge">Oficial</span>}{template.isMine && <span className="wa-skills-gallery-badge is-mine">Tuya</span>}{template.isInstalled && <span className="wa-skills-gallery-badge is-installed">Instalada</span>}<span className="wa-skills-gallery-badge wa-skills-gallery-stars" title={`${template.installs} instalaciones`} aria-label={`${template.installs} instalaciones`}><Star size={11} fill="currentColor" aria-hidden="true" /> {template.installs}</span></div>
             <h4>{template.name}</h4>
             <p>{template.description || "Sin descripción."}</p>
-            <small>{template.installs} instalaciones{template.alwaysActive ? " · Siempre activa" : ""}</small>
+            {template.alwaysActive && <small>Siempre activa</small>}
             <button type="button" className="wa-secondary-button" onClick={() => void installTemplate(template)} disabled={galleryBusyId === template.id || Boolean(template.isInstalled)}><Download size={14} /> {galleryBusyId === template.id ? "Instalando…" : template.isInstalled ? "Ya instalada" : "Instalar en mi cuenta"}</button>
           </article>)}
         </div>}

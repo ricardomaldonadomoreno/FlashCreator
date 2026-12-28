@@ -525,7 +525,7 @@ type SkillTemplate = {
 };
 
 function templateView(row: SkillTemplate) {
-  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, category: row.category, isOfficial: row.is_official, installs: row.installs ?? 0, isMine: false, isInstalled: false, sourceSkillId: row.source_skill_id ?? null, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
+  return { id: row.id, name: row.name, description: row.description, content: row.content, triggers: row.triggers, alwaysActive: row.always_active, category: row.category, isOfficial: row.is_official, installs: row.installs ?? 0, isMine: false, isInstalled: false, sourceSkillId: row.source_skill_id ?? null, createdAt: row.created_at ?? null, updatedAt: row.updated_at ?? null, estimatedTokens: estimateTokens(`${row.name}\n${row.content}`) };
 }
 
 async function ensureOfficialSkillTemplates(db: Supabase) {
