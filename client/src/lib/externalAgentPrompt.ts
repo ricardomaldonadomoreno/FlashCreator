@@ -15,9 +15,16 @@ Escribe aquí las reglas completas de comportamiento: objetivo, pasos, tono, qu�
 
 Reglas: genérica y editable por cualquier negocio; sin datos inventados; si necesito un dato del negocio, déjalo como [CORCHETE] para completarlo. Nada de texto fuera del Markdown.`;
 
-export const EXTERNAL_BUSINESS_PROMPT = `Crea las fichas de datos de UN negocio para un agente de atención por WhatsApp. No crees habilidades de comportamiento: solo datos del negocio, por tema.
+export const EXTERNAL_BUSINESS_PROMPT = `Crea las fichas de datos de MI negocio para un agente de atención por WhatsApp. No crees habilidades de comportamiento: solo datos de mi negocio, por tema.
 
-Devuelve SOLO archivos Markdown .md listos para importar, uno por tema (por ejemplo: Información general, Producto o servicio, Precios, Horarios y ubicación, Pagos y envíos, Preguntas frecuentes). Cada archivo con esta estructura exacta:
+Material de mi negocio que te voy a pasar en este chat o en el siguiente mensaje:
+1. El link de mi página web.
+2. Mis archivos de texto o documentos.
+3. Los mensajes que mando a mis clientes, para que uses mi tono, mis palabras y mi contexto real.
+
+Si no te paso alguna de estas tres cosas, o si un dato clave no está en el material, DETENTE y pídemelo antes de crear las fichas. No inventes datos, precios, productos, horarios, condiciones ni promesas. Si te falta algo puntual, pregúntame solo eso y espera mi respuesta.
+
+Cuando tengas el material, devuelve SOLO archivos Markdown .md listos para importar, uno por tema (por ejemplo: Información general, Producto o servicio, Precios, Horarios y ubicación, Pagos y envíos, Preguntas frecuentes). Cada archivo con esta estructura exacta:
 
 ---
 name: Conocimiento: Nombre corto del tema
@@ -28,4 +35,4 @@ always_active: false
 
 # Nombre corto del tema
 
-Escribe aquí solo los datos reales de este tema. Si un dato no está en el material que te paso, déjalo como [CORCHETE] para completarlo. Nada de texto fuera de los Markdown.`;
+Escribe aquí solo los datos reales de mi negocio de este tema, tomados de mi web, mis archivos o mis mensajes a clientes. Si un dato no está en el material que te paso, déjalo como [CORCHETE] para completarlo y avísame al final qué datos faltan. Nada de texto fuera de los Markdown.`;

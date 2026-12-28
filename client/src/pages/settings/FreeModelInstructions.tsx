@@ -122,7 +122,7 @@ export default function FreeModelInstructions() {
         <div className="wa-free-route-steps">
           <ol className="wa-knowledge-steps">
             <li>Ve a <strong>tu agente</strong> (ChatGPT, Claude, etc.).</li>
-            <li><strong>Copia el prompt de la derecha</strong> y agrégale el link de tu página, archivos de texto o documentos, según te permita tu agente.</li>
+            <li><strong>Copia el prompt de la derecha</strong> y pásale el link de tu web, tus archivos y tus mensajes a clientes. Si falta algo, tu agente debe pedírtelo antes de inventar.</li>
             <li>Tu IA te generará <strong>archivos .md</strong>. Súbelos aquí con <strong>“Agregar ficha”</strong>. Son fichas privadas de tu negocio: no se comparten ni van a la biblioteca de skills.</li>
           </ol>
           <AddFichaButton />
