@@ -417,6 +417,8 @@ a { color: inherit; text-decoration: none; }
 .imbot-logo strong, .imbot-auth-logo strong { font-weight: 800; }
 .imbot-logo-mark, .imbot-auth-logo > span { display: grid; width: 34px; height: 34px; place-items: center; color: #fff; background: #168257; border-radius: 11px; box-shadow: 0 6px 16px rgba(22,130,87,.18); }
 .imbot-nav-actions { display: flex; align-items: center; gap: 22px; }
+.imbot-theme-toggle { display: grid; width: 36px; height: 36px; place-items: center; flex-shrink: 0; color: #547266; background: transparent; border: 1px solid #dfe9e1; border-radius: 10px; cursor: pointer; transition: color 160ms ease, border-color 160ms ease, background 160ms ease; }
+.imbot-theme-toggle:hover { color: #13774e; border-color: #bcd8c6; background: #eef6f0; }
 .imbot-nav-login, .imbot-text-link { color: #547266; font-size: 12px; font-weight: 700; }
 .imbot-nav-login:hover, .imbot-text-link:hover { color: #13774e; }
 .imbot-button { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: 10px; padding: 0 20px; color: #fff; background: #137b51; border: 0; border-radius: 12px; box-shadow: 0 9px 22px rgba(19,123,81,.18); font-size: 12px; font-weight: 800; transition: transform 160ms ease, background 160ms ease; }
@@ -1171,6 +1173,8 @@ a { color: inherit; text-decoration: none; }
 
 .dark .imbot-landing { color: #ede8de; background: #0e0e0e; }
 .dark .imbot-logo, .dark .imbot-auth-logo { color: #ede8de; }
+.dark .imbot-theme-toggle { color: #c9c0b0; border-color: #2e2b27; background: #171716; }
+.dark .imbot-theme-toggle:hover { color: #f08a67; border-color: #4a342a; background: #1d1c1a; }
 .dark .imbot-logo-mark, .dark .imbot-auth-logo > span { background: #e4572e; box-shadow: none; }
 .dark .imbot-nav-login, .dark .imbot-text-link { color: #c9c0b0; }
 .dark .imbot-nav-login:hover, .dark .imbot-text-link:hover { color: #f08a67; }

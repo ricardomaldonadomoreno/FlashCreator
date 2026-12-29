@@ -1,5 +1,6 @@
-import { ArrowRight, Bot, Check, FileText, Image, MessageCircle, Sparkles, WandSparkles } from "lucide-react";
+import { ArrowRight, Bot, Check, FileText, Image, MessageCircle, Moon, Sparkles, Sun, WandSparkles } from "lucide-react";
 import { Link } from "wouter";
+import { useTheme } from "@/contexts/ThemeContext";
 
 const benefits = [
   "Respuestas adaptadas a cada conversación",
@@ -8,6 +9,7 @@ const benefits = [
 ];
 
 export default function Landing() {
+  const { theme, toggleTheme } = useTheme();
   return (
     <main className="imbot-landing">
       <nav className="imbot-nav">
@@ -16,6 +18,9 @@ export default function Landing() {
           <span>Ricky <strong>Bot</strong></span>
         </Link>
         <div className="imbot-nav-actions">
+          <button type="button" className="imbot-theme-toggle" onClick={() => toggleTheme?.()} title={theme === "dark" ? "Modo claro" : "Modo oscuro"} aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}>
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
           <Link href="/login" className="imbot-nav-login">Iniciar sesión</Link>
           <Link href="/registro" className="imbot-button imbot-button-small">Crear cuenta <ArrowRight size={15} /></Link>
         </div>
