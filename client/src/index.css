@@ -868,6 +868,10 @@ a { color: inherit; text-decoration: none; }
 /* Skills gallery and Markdown import */
 .wa-skills-actions { flex-wrap: wrap; margin-top: 12px; }
 .wa-skills-top-actions { margin-top: 0; margin-bottom: 12px; }
+.wa-skills-editor-panel { margin-bottom: 12px; background: #fff; border: 1px solid #cfdfd4; border-radius: 12px; box-shadow: 0 10px 26px rgba(51,91,67,.09); overflow: hidden; }
+.wa-skills-editor-head { display: flex; align-items: center; gap: 11px; padding: 11px 12px 4px; }
+.wa-skills-editor-tools { padding-top: 8px; }
+.dark .wa-skills-editor-panel { background: #171716; border-color: #4a342a; box-shadow: 0 12px 28px rgba(0,0,0,.4); }
 .wa-skills-paste-panel { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; padding: 12px; background: #fbfdfb; border: 1px solid #e7eee9; border-radius: 10px; }
 .wa-skills-paste-panel textarea { width: 100%; resize: vertical; padding: 9px 10px; color: #304337; background: #fff; border: 1px solid #dfe8e1; border-radius: 7px; outline: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; line-height: 1.55; }
 .wa-skills-paste-panel textarea:focus { border-color: #7bc39a; box-shadow: 0 0 0 3px rgba(57,161,101,.08); }

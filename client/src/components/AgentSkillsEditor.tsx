@@ -51,13 +51,19 @@ const blankSkill = (position: number): Skill => ({
 
 const skillContent = (skill: Skill) => JSON.stringify([skill.name, skill.description, skill.content, skill.triggers, skill.alwaysActive, skill.isActive]);
 
+// Posición libre siguiente: las claves de borrador usan solo la posición,
+// así editar el nombre no cambia la clave ni cierra el editor.
+const nextPosition = (list: Skill[]) => list.reduce((max, skill) => Math.max(max, skill.position + 1), 0);
+
 export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: number }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [savedSkills, setSavedSkills] = useState<Skill[]>([]);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [saving, setSaving] = useState(false);
   const [sectionOpen, setSectionOpen] = useState(false);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  // Editor separado de la lista: la lista instalada permanece contraída
+  // aunque se cree una habilidad nueva o se pegue Markdown.
+  const [editorKey, setEditorKey] = useState<string | null>(null);
   const [migrated, setMigrated] = useState(false);
   const [error, setError] = useState("");
   const [gallery, setGallery] = useState<GalleryTemplate[]>([]);
@@ -87,7 +93,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         setMigrated(result.migrated);
         setGallery(galleryResult.templates);
         setPublishedIds(galleryResult.templates.filter(template => template.sourceSkillId && behaviorSkills.some(skill => skill.id === template.sourceSkillId)).map(template => template.sourceSkillId as string));
-        setExpandedId(null);
+        setEditorKey(null);
       })
       .catch(error => toast.error("No se pudieron cargar las habilidades", { description: error instanceof Error ? error.message : "Revisa el servidor." }))
       .finally(() => setLoading(false));
@@ -99,6 +105,10 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   });
   const deletedIds = savedSkills.filter(saved => saved.id && !skills.some(skill => skill.id === saved.id)).map(skill => skill.id as string);
   const hasChanges = dirtyIds.length > 0 || deletedIds.length > 0;
+  const editorSkill = editorKey ? skills.find(skill => skillKey(skill) === editorKey) : undefined;
+  const editorKeyValue = editorSkill ? skillKey(editorSkill) : "";
+  const editorSaved = editorSkill?.id ? savedSkills.find(item => item.id === editorSkill.id) : undefined;
+  const editorDirty = !editorSkill ? false : !editorSaved || skillContent(editorSkill) !== skillContent(editorSaved);
   const visibleGallery = gallery
     .filter(template => galleryFilter !== "not-installed" || !template.isInstalled)
     .sort((a, b) => {
@@ -113,15 +123,15 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   };
 
   const addSkill = () => {
-    const skill = blankSkill(skills.length);
+    const skill = blankSkill(nextPosition(skills));
     skill.name = `Habilidad ${skills.length + 1}`;
     setSkills(current => [...current, skill]);
-    setSectionOpen(true);
-    setExpandedId(skillKey(skill));
+    setEditorKey(skillKey(skill));
   };
 
   const removeSkill = (key: string) => {
     setSkills(current => current.filter(skill => skillKey(skill) !== key));
+    if (editorKey === key) setEditorKey(null);
   };
 
   const importGithubSkills = async () => {
@@ -131,10 +141,10 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
     try {
       const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive">; drafts?: Array<Omit<Skill, "id" | "position" | "isActive">>; split?: boolean; files?: string[] }>("/api/agent-skill-templates/import-github", { method: "POST", body: JSON.stringify({ url }) });
       const drafts = result.drafts?.length ? result.drafts : [result.draft];
-      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: skills.length + index, isActive: true }));
+      const base = nextPosition(skills);
+      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: base + index, isActive: true }));
       setSkills(current => [...current, ...imported]);
-      setSectionOpen(true);
-      if (imported[0]) setExpandedId(skillKey(imported[0]));
+      if (imported[0]) setEditorKey(skillKey(imported[0]));
       toast.success("Habilidades importadas desde GitHub", { description: `Se leyeron ${result.files?.length ?? imported.length} archivo(s) y quedaron ${imported.length} como borrador. Revísalas y guarda.` });
     } catch (githubError) {
       toast.error("No se pudo importar desde GitHub", { description: githubError instanceof Error ? githubError.message : "Revisa que el repo sea público y la ruta exista." });
@@ -150,10 +160,10 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
     try {
       const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive">; drafts?: Array<Omit<Skill, "id" | "position" | "isActive">> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: "habilidad-pegada.md" }) });
       const drafts = result.drafts?.length ? result.drafts : [result.draft];
-      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: skills.length + index, isActive: true }));
+      const base = nextPosition(skills);
+      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: base + index, isActive: true }));
       setSkills(current => [...current, ...imported]);
-      setSectionOpen(true);
-      if (imported[0]) setExpandedId(skillKey(imported[0]));
+      if (imported[0]) setEditorKey(skillKey(imported[0]));
       setPasteText("");
       setPasteOpen(false);
       toast.success("Habilidad pegada agregada", { description: `${imported.length} habilidad${imported.length === 1 ? "" : "es"} como borrador. Revísalas y guarda con “Guardar habilidades”.` });
@@ -187,8 +197,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       setSkills(current => current.some(skill => skill.id === result.skill.id) ? current : [...current, result.skill]);
       setSavedSkills(current => current.some(skill => skill.id === result.skill.id) ? current : [...current, result.skill]);
       setGallery(current => current.map(item => item.id === template.id ? { ...item, installs: result.alreadyInstalled ? item.installs : item.installs + 1, isInstalled: true } : item));
-      setSectionOpen(true);
-      setExpandedId(result.skill.id ?? null);
+      setEditorKey(result.skill.id ?? null);
       toast.success(result.alreadyInstalled ? "Ya estaba instalada" : "Habilidad instalada", { description: result.alreadyInstalled ? `“${result.skill.name}” ya estaba en tu lista; no se duplicó.` : `“${result.skill.name}” ya está en tu lista. Ajústala a tu negocio cuando quieras.` });
     } catch (installError) {
       toast.error("No se pudo instalar", { description: installError instanceof Error ? installError.message : "Inténtalo de nuevo." });
@@ -274,20 +283,43 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void importPastedSkill()} disabled={pasteBusy || !pasteText.trim()}><ClipboardPaste size={14} /> {pasteBusy ? "Agregando…" : "Agregar habilidad pegada"}</button><button type="button" className="wa-secondary-button" onClick={() => setPasteOpen(false)}>Cancelar</button></div>
       </div>}
 
+      {editorSkill && <div className="wa-skills-editor-panel" role="region" aria-label={`Editor de ${editorSkill.name.trim() || "habilidad"}`}>
+        <div className="wa-skills-editor-head">
+          <span className="wa-knowledge-product-number">{String(skills.indexOf(editorSkill) + 1).padStart(2, "0")}</span>
+          <span className="wa-knowledge-product-summary"><strong>{editorSkill.name.trim() || "Nueva habilidad"}</strong><small>{editorSkill.description.trim() || "Sin descripción"}</small></span>
+          <span className={`wa-knowledge-product-badge ${!editorSkill.isActive ? "is-empty" : editorSkill.alwaysActive ? "is-saved" : editorDirty ? "is-pending" : "is-saved"}`}>{!editorSkill.isActive ? "Apagada" : editorSkill.alwaysActive ? "Siempre activa" : editorDirty ? "Sin guardar" : "Guardada"}</span>
+          <button type="button" className="wa-secondary-button wa-skills-edit-button" onClick={() => setEditorKey(null)}><Pencil size={13} /> Cerrar editor</button>
+        </div>
+        <div className="wa-skills-card-tools wa-skills-editor-tools">
+          <label className="wa-skills-toggle wa-skills-toggle-compact"><input type="checkbox" checked={editorSkill.alwaysActive} onChange={event => updateSkill(editorKeyValue, "alwaysActive", event.target.checked)} /><span><strong>Siempre activa</strong><small>Va en todas las respuestas. Solo reglas base cortas.</small></span></label>
+          <label className="wa-skills-toggle wa-skills-toggle-compact"><input type="checkbox" checked={editorSkill.isActive} onChange={event => updateSkill(editorKeyValue, "isActive", event.target.checked)} /><span><strong>Encendida</strong><small>Apágala para desactivarla sin borrarla.</small></span></label>
+          {editorSkill.id && <button type="button" className="wa-secondary-button wa-skills-publish-button" onClick={() => void publishSkill(editorSkill)} disabled={galleryBusyId === editorSkill.id}><Globe2 size={14} /> {publishedIds.includes(editorSkill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}
+          <button type="button" className="wa-knowledge-remove wa-skills-remove-button" onClick={() => removeSkill(editorKeyValue)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>
+        </div>
+        <div className="wa-knowledge-product-body">
+          <div className="wa-knowledge-product-grid">
+            <Field label="Nombre" hint="Título corto que el agente ve en su índice." className="span-two"><input maxLength={120} value={editorSkill.name} onChange={event => updateSkill(editorKeyValue, "name", event.target.value)} placeholder="Ej. Manejo de objeciones de precio" /></Field>
+            <Field label="Descripción" hint="Una o dos frases. Esto es lo que el agente lee siempre para saber cuándo pedir la habilidad." className="span-two"><textarea maxLength={600} value={editorSkill.description} onChange={event => updateSkill(editorKeyValue, "description", event.target.value)} placeholder="Cuándo debe usarse esta habilidad…" rows={2} /></Field>
+            <Field label="Palabras clave" hint="Separadas por comas. Si el cliente las menciona, se carga el contenido completo." className="span-two"><input maxLength={1000} value={editorSkill.triggers} onChange={event => updateSkill(editorKeyValue, "triggers", event.target.value)} placeholder="Ej. precio, caro, descuento, oferta" /></Field>
+            <Field label="Contenido de la habilidad" hint="Las reglas completas. Solo se envía al modelo cuando la habilidad está activa en esa conversación." className="span-two"><textarea maxLength={20000} value={editorSkill.content} onChange={event => updateSkill(editorKeyValue, "content", event.target.value)} placeholder="Escribe aquí las reglas, pasos o tono de esta habilidad…" rows={6} /><CharacterCount value={editorSkill.content} limit={20000} /></Field>
+          </div>
+          {editorSkill.id && publishedIds.includes(editorSkill.id) && <p className="wa-knowledge-example">Esta habilidad ya está compartida en la galería pública.</p>}
+        </div>
+      </div>}
+
       {sectionOpen && <div id="agent-skills-section-body">
 
       <div className="wa-knowledge-products">
         {skills.map((skill, index) => {
           const key = skillKey(skill);
           const saved = skill.id ? savedSkills.find(item => item.id === skill.id) : undefined;
-          const isExpanded = expandedId === key;
           const isDirty = !saved || skillContent(skill) !== skillContent(saved);
-          return <article className={`wa-knowledge-product ${isExpanded ? "is-expanded" : ""} ${!skill.isActive ? "is-disabled-skill" : ""}`} key={key}>
+          return <article className={`wa-knowledge-product ${editorKey === key ? "is-expanded" : ""} ${!skill.isActive ? "is-disabled-skill" : ""}`} key={key}>
             <div className="wa-skills-card-head">
               <span className="wa-knowledge-product-number">{String(index + 1).padStart(2, "0")}</span>
               <span className="wa-knowledge-product-summary"><strong>{skill.name.trim() || `Habilidad ${index + 1}`}</strong><small>{skill.description.trim() || "Sin descripción"}</small></span>
               <span className={`wa-knowledge-product-badge ${!skill.isActive ? "is-empty" : skill.alwaysActive ? "is-saved" : isDirty ? "is-pending" : "is-saved"}`}>{!skill.isActive ? "Apagada" : skill.alwaysActive ? "Siempre activa" : isDirty ? "Sin guardar" : "Guardada"}</span>
-              <button type="button" className="wa-secondary-button wa-skills-edit-button" aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : key)}><Pencil size={13} /> {isExpanded ? "Cerrar" : "Editar"}</button>
+              <button type="button" className="wa-secondary-button wa-skills-edit-button" aria-expanded={editorKey === key} onClick={() => setEditorKey(editorKey === key ? null : key)}><Pencil size={13} /> {editorKey === key ? "Cerrar" : "Editar"}</button>
             </div>
             <div className="wa-skills-card-tools">
               <label className="wa-skills-toggle wa-skills-toggle-compact"><input type="checkbox" checked={skill.alwaysActive} onChange={event => updateSkill(key, "alwaysActive", event.target.checked)} /><span><strong>Siempre activa</strong><small>Va en todas las respuestas. Solo reglas base cortas.</small></span></label>
@@ -295,22 +327,18 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
               {skill.id && <button type="button" className="wa-secondary-button wa-skills-publish-button" onClick={() => void publishSkill(skill)} disabled={galleryBusyId === skill.id}><Globe2 size={14} /> {publishedIds.includes(skill.id) ? "Actualizar en galería" : "Publicar en galería"}</button>}
               <button type="button" className="wa-knowledge-remove wa-skills-remove-button" onClick={() => removeSkill(key)} disabled={saving}><Trash2 size={14} /> Eliminar habilidad</button>
             </div>
-            {isExpanded && <div className="wa-knowledge-product-body">
-              <div className="wa-knowledge-product-grid">
-                <Field label="Nombre" hint="Título corto que el agente ve en su índice." className="span-two"><input maxLength={120} value={skill.name} onChange={event => updateSkill(key, "name", event.target.value)} placeholder="Ej. Manejo de objeciones de precio" /></Field>
-                <Field label="Descripción" hint="Una o dos frases. Esto es lo que el agente lee siempre para saber cuándo pedir la habilidad." className="span-two"><textarea maxLength={600} value={skill.description} onChange={event => updateSkill(key, "description", event.target.value)} placeholder="Cuándo debe usarse esta habilidad…" rows={2} /></Field>
-                <Field label="Palabras clave" hint="Separadas por comas. Si el cliente las menciona, se carga el contenido completo." className="span-two"><input maxLength={1000} value={skill.triggers} onChange={event => updateSkill(key, "triggers", event.target.value)} placeholder="Ej. precio, caro, descuento, oferta" /></Field>
-                <Field label="Contenido de la habilidad" hint="Las reglas completas. Solo se envía al modelo cuando la habilidad está activa en esa conversación." className="span-two"><textarea maxLength={20000} value={skill.content} onChange={event => updateSkill(key, "content", event.target.value)} placeholder="Escribe aquí las reglas, pasos o tono de esta habilidad…" rows={6} /><CharacterCount value={skill.content} limit={20000} /></Field>
-              </div>
-              <div className="wa-knowledge-product-actions"><button type="button" className="wa-secondary-button" onClick={() => setExpandedId(null)}>Cerrar editor</button></div>
-              {skill.id && publishedIds.includes(skill.id) && <p className="wa-knowledge-example">Esta habilidad ya está compartida en la galería pública.</p>}
-            </div>}
           </article>;
         })}
       </div>
 
       {skills.length === 0 && <p className="wa-knowledge-import-empty">Todavía no hay habilidades. Crea la primera con el botón siguiente; el agente responderá con las instrucciones básicas hasta que guardes alguna.</p>}
       <p className="wa-knowledge-example">También puedes pegar el enlace de un archivo o carpeta pública de GitHub (.md/.txt) para importar sus habilidades. Para crear archivos .md con otro agente, usa las instrucciones de modelos gratuitos.</p>
+
+      <div className="wa-skills-internal-note">
+        <Bot size={15} />
+        <p><strong>Qué hace hoy el agente interno:</strong> desde “Sobre tu negocio” puede leer una web, un GitHub público o un texto y proponer conocimientos del negocio como habilidades privadas. Todavía no escribe habilidades de comportamiento completas ni busca en GitHub por su cuenta. Importar un archivo no necesita el modelo fijo.</p>
+      </div>
+      </div>}
 
       <div className="wa-skills-github">
         <div className="wa-skills-github-heading"><Github size={15} /><div><strong>Importar desde GitHub</strong><span>Repo público: archivo, carpeta o README. Solo se leen .md/.txt (máx. 6 archivos).</span></div></div>
@@ -319,12 +347,6 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
           <button type="button" className="wa-secondary-button" onClick={() => void importGithubSkills()} disabled={githubBusy || !githubUrl.trim()}><Download size={14} /> {githubBusy ? "Leyendo GitHub…" : "Importar de GitHub"}</button>
         </div>
       </div>
-
-      <div className="wa-skills-internal-note">
-        <Bot size={15} />
-        <p><strong>Qué hace hoy el agente interno:</strong> desde “Sobre tu negocio” puede leer una web, un GitHub público o un texto y proponer conocimientos del negocio como habilidades privadas. Todavía no escribe habilidades de comportamiento completas ni busca en GitHub por su cuenta. Importar un archivo no necesita el modelo fijo.</p>
-      </div>
-      </div>}
 
       <Dialog open={galleryOpen} onOpenChange={setGalleryOpen}>
         <DialogContent className="wa-skills-gallery-dialog">
@@ -359,7 +381,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
 }
 
 function skillKey(skill: Skill) {
-  return skill.id ?? `draft-${skill.position}-${skill.name}`;
+  return skill.id ?? `draft-${skill.position}`;
 }
 
 function Field({ label, hint, className = "", children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
