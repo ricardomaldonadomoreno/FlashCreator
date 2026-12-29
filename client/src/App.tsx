@@ -12,6 +12,7 @@ import AuthPage from "@/pages/AuthPage";
 import AgentTest from "@/pages/AgentTest";
 import PublicChat from "@/pages/PublicChat";
 import WebChatPage from "@/pages/WebChatPage";
+import Flows from "@/pages/Flows";
 import { Redirect, Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import AuthGate from "./components/AuthGate";
@@ -24,6 +25,7 @@ function Router() {
       <Route path="/login"><AuthPage mode="login" /></Route>
       <Route path="/registro"><AuthPage mode="signup" /></Route>
       <Route path="/bandeja"><AuthGate><Home /></AuthGate></Route>
+      <Route path="/flujos"><AuthGate><Flows /></AuthGate></Route>
       <Route path="/ajustes/whatsapp"><AuthGate><SettingsLayout><WhatsappSettings /></SettingsLayout></AuthGate></Route>
       <Route path="/ajustes/agente"><AuthGate><SettingsLayout><AgentSettings /></SettingsLayout></AuthGate></Route>
       <Route path="/ajustes/conocimiento"><AuthGate><SettingsLayout><KnowledgeSettings /></SettingsLayout></AuthGate></Route>

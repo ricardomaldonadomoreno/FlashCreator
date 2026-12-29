@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { Globe, LogOut, MessageCircle, Moon, Settings2, Sparkles, Sun } from "lucide-react";
+import { GitBranch, Globe, LogOut, MessageCircle, Moon, Settings2, Sparkles, Sun } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -12,6 +12,7 @@ export default function WaAppShell({ children }: Props) {
   const { theme, toggleTheme } = useTheme();
   const inSettings = location.startsWith("/ajustes");
   const inWebChat = location.startsWith("/chat-web");
+  const inFlows = location.startsWith("/flujos");
   const liveMode = Boolean(supabase);
   const [accountLabel, setAccountLabel] = useState("Cuenta privada");
 
@@ -44,8 +45,9 @@ export default function WaAppShell({ children }: Props) {
           <span className="wa-brand-spark"><Sparkles size={11} /></span>
         </Link>
         <nav className="wa-rail-nav">
-          <Link href="/bandeja" className={`wa-rail-link ${!inSettings && !inWebChat ? "is-active" : ""}`} aria-label="Bandeja" title="Bandeja"><MessageCircle size={19} strokeWidth={2} /><span className="wa-rail-label">Bandeja</span></Link>
+          <Link href="/bandeja" className={`wa-rail-link ${!inSettings && !inWebChat && !inFlows ? "is-active" : ""}`} aria-label="Bandeja" title="Bandeja"><MessageCircle size={19} strokeWidth={2} /><span className="wa-rail-label">Bandeja</span></Link>
           <Link href="/chat-web" className={`wa-rail-link ${inWebChat ? "is-active" : ""}`} aria-label="Chat Web" title="Chat Web"><Globe size={19} strokeWidth={2} /><span className="wa-rail-label">Chat Web</span></Link>
+          <Link href="/flujos" className={`wa-rail-link ${inFlows ? "is-active" : ""}`} aria-label="Flujos" title="Flujos"><GitBranch size={19} strokeWidth={2} /><span className="wa-rail-label">Flujos</span></Link>
           <Link href="/ajustes/whatsapp" className={`wa-rail-link ${inSettings ? "is-active" : ""}`} aria-label="Ajustes" title="Ajustes"><Settings2 size={19} strokeWidth={2} /><span className="wa-rail-label">Ajustes</span></Link>
         </nav>
         <div className="wa-rail-bottom">
