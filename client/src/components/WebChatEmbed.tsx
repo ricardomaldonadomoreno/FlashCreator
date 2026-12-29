@@ -8,7 +8,7 @@ function escapeHtml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 function escapeJs(value: string) {
-  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, " ").replace(/\r/g, " ");
+  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
 }
 
 function iframeCode(publicUrl: string, displayName: string) {
@@ -34,7 +34,7 @@ function widgetCode(publicUrl: string, displayName: string) {
     btn.addEventListener('click', function () {
       var open = frame.style.display !== 'none';
       frame.style.display = open ? 'none' : 'block';
-      btn.setAttribute('aria-label', open ? 'Abrir chat con ${jsName}' : 'Cerrar chat');
+      btn.setAttribute('aria-label', open ? 'Abrir chat con ' + ${jsName} : 'Cerrar chat');
       btn.style.background = open ? '#25d366' : '#008069';
     });
   })();

@@ -6,7 +6,7 @@ import WebChatEmbed from "@/components/WebChatEmbed";
 import { apiRequest, supabase } from "@/lib/supabase";
 import { useSettings, SettingsContext, emptySettings, type SettingsResponse } from "./settings/settings-context";
 
-type PublicConfig = { publicSlug: string | null; publicChatEnabled: boolean; publicDisplayName: string };
+export type PublicConfig = { publicSlug: string | null; publicChatEnabled: boolean; publicDisplayName: string };
 
 function WebChatPageInner() {
   const { locked } = useSettings();
@@ -33,7 +33,12 @@ function WebChatPageInner() {
           <h1>Tu agente en una página web</h1>
           <p>Configura aquí el enlace público de tu chat. Tus visitantes escriben sin cuenta y el agente responde con tu conocimiento.</p>
         </div>
-        <PublicChatSettings locked={locked} onSaved={loadPublicPath} />
+        <PublicChatSettings
+          locked={locked}
+          config={publicConfig}
+          loading={Boolean(supabase) && publicConfig === null}
+          onSaved={setPublicConfig}
+        />
         {publicPath && (
           <section className="wa-connection-card" aria-label="Vista previa de tu chat web">
             <div className="wa-card-heading">

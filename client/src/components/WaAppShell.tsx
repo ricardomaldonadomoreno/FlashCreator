@@ -60,7 +60,7 @@ export default function WaAppShell({ children }: Props) {
         </div>
       </aside>
       <main className="wa-page-content">
-        <div className="wa-demo-ribbon"><span className="wa-demo-dot" /> {liveMode ? "Sesión privada de FlashCreator" : "Vista de demostración"} <span className="wa-demo-separator">·</span> {liveMode ? "Tus datos están ligados a tu cuenta" : "datos ficticios; conexiones no activas"}</div>
+        <div className="wa-demo-ribbon"><span className={`wa-demo-dot ${liveMode ? "is-live" : ""}`} /> {liveMode ? "Sesión privada de FlashCreator" : "Vista de demostración"} <span className="wa-demo-separator">·</span> {liveMode ? "Tus datos están ligados a tu cuenta" : "datos ficticios; conexiones no activas"}</div>
         <div className="wa-page-body">{children}</div>
       </main>
     </div>

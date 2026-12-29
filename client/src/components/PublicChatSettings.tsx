@@ -1,30 +1,24 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, Globe, Power } from "lucide-react";
 import { toast } from "sonner";
-import { apiRequest, supabase } from "@/lib/supabase";
+import { apiRequest } from "@/lib/supabase";
+import type { PublicConfig } from "@/pages/WebChatPage";
 
-type Props = { locked: boolean; onSaved?: () => void };
-type PublicConfig = { publicSlug: string | null; publicChatEnabled: boolean; publicDisplayName: string };
+type Props = { locked: boolean; config: PublicConfig | null; loading: boolean; onSaved?: (config: PublicConfig) => void };
 
-export default function PublicChatSettings({ locked, onSaved }: Props) {
+export default function PublicChatSettings({ locked, config, loading, onSaved }: Props) {
   const [slug, setSlug] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [enabled, setEnabled] = useState(false);
-  const [loading, setLoading] = useState(Boolean(supabase));
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (!supabase) return;
-    void apiRequest<PublicConfig>("/api/agent-config/public")
-      .then(config => {
-        setSlug(config.publicSlug ?? "");
-        setDisplayName(config.publicDisplayName ?? "");
-        setEnabled(config.publicChatEnabled);
-      })
-      .catch(error => toast.error("No se pudo cargar el chat público", { description: error instanceof Error ? error.message : "Revisa el servidor." }))
-      .finally(() => setLoading(false));
-  }, []);
+    if (!config) return;
+    setSlug(config.publicSlug ?? "");
+    setDisplayName(config.publicDisplayName ?? "");
+    setEnabled(config.publicChatEnabled);
+  }, [config]);
 
   const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
   const publicPath = cleanSlug ? `/chat/${cleanSlug}` : "";
@@ -43,7 +37,7 @@ export default function PublicChatSettings({ locked, onSaved }: Props) {
       setSlug(result.publicSlug ?? cleanSlug);
       setDisplayName(result.publicDisplayName ?? "");
       setEnabled(result.publicChatEnabled);
-      onSaved?.();
+      onSaved?.(result);
       toast.success(enabled ? "Chat web activado" : "Chat web guardado apagado", { description: publicPath });
     } catch (error) {
       toast.error("No se pudo guardar el chat web", { description: error instanceof Error ? error.message : "Verifica el servidor." });
