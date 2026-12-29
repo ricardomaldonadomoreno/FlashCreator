@@ -874,6 +874,10 @@ a { color: inherit; text-decoration: none; }
 .wa-skills-section-toggle:hover { background: #def1e4; }
 .wa-skills-section-toggle svg { transition: transform 150ms ease; }
 .wa-skills-section-heading.is-open .wa-skills-section-toggle svg { transform: rotate(180deg); }
+.wa-business-cards-heading { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.wa-business-cards-heading-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.wa-business-cards-heading-text > strong { color: #345140; font-size: 11px; }
+.dark .wa-business-cards-heading-text > strong { color: #ede8de; }
 .wa-skills-github { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 12px; background: #fbfdfb; border: 1px solid #e7eee9; border-radius: 10px; }
 .wa-skills-github-heading { display: flex; align-items: flex-start; gap: 8px; color: #345140; }
 .wa-skills-github-heading > div { display: flex; flex-direction: column; gap: 3px; }

@@ -29,6 +29,7 @@ export default function AgentKnowledge() {
   const [skillsReloadKey, setSkillsReloadKey] = useState(0);
   const [businessCards, setBusinessCards] = useState<BusinessCard[]>([]);
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
+  const [businessListOpen, setBusinessListOpen] = useState(false);
   const [addSkillFileBusy, setAddSkillFileBusy] = useState(false);
 
   useEffect(() => {
@@ -108,6 +109,7 @@ export default function AgentKnowledge() {
           const seen = new Set(current.map(card => card.name));
           return [...created.filter(card => !seen.has(card.name)), ...current];
         });
+        setBusinessListOpen(true);
         setSkillsReloadKey(key => key + 1);
       }
       if (created.length) {
@@ -187,6 +189,7 @@ export default function AgentKnowledge() {
       const seen = new Set(current.map(card => card.name));
       return [...created.filter(card => !seen.has(card.name)), ...current];
     });
+    setBusinessListOpen(true);
     setSkillsReloadKey(key => key + 1);
     toast.success("Fichas del negocio creadas", { description: `${created.length} ficha${created.length === 1 ? "" : "s"} en Datos del negocio, bajo demanda por tema.` });
     setImportProposal(null);
@@ -237,28 +240,32 @@ export default function AgentKnowledge() {
       </div>}
 
       <div className="wa-knowledge-import-products">
-        <strong>Fichas del negocio</strong>
-        <span className="wa-knowledge-example">Se muestran aquí, como tarjetas, pero no están en Habilidades del agente. El agente carga solo la ficha del tema que pregunta el cliente.</span>
-        {businessCards.length === 0
-          ? <p className="wa-knowledge-import-empty">Todavía no hay fichas. Completa con información para crear la primera.</p>
-          : <div className="wa-knowledge-products">{businessCards.map((card, index) => {
-              const title = card.name.replace(/^Conocimiento:\s*/i, "");
-              const isExpanded = expandedCard === card.name;
-              const tokens = card.content ? Math.max(1, Math.round(card.content.length / 4)) : 0;
-              return <article className={`wa-knowledge-product ${isExpanded ? "is-expanded" : ""}`} key={`${card.name}-${index}`}>
-                <button type="button" className="wa-knowledge-product-toggle" aria-expanded={isExpanded} onClick={() => setExpandedCard(isExpanded ? null : card.name)}>
-                  <span className="wa-knowledge-product-number">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="wa-knowledge-product-summary"><strong>{title}</strong><small>{card.description || "Sin descripción"} · ~{tokens.toLocaleString("es")} tokens</small></span>
-                  <span className="wa-knowledge-product-badge is-saved">Guardada</span>
-                  <ChevronDown size={17} className="wa-knowledge-chevron" />
-                </button>
-                {isExpanded && <div className="wa-knowledge-product-body">
-                  <p className="wa-knowledge-example"><strong>Disparadores:</strong> {card.triggers || "sin palabras clave"}</p>
-                  <div className="wa-knowledge-import-general" style={{ whiteSpace: "pre-wrap" }}>{card.content || "Sin contenido."}</div>
-                  <div className="wa-knowledge-product-actions"><button type="button" className="wa-secondary-button" onClick={() => setExpandedCard(null)}>Cerrar</button></div>
-                </div>}
-              </article>;
-            })}</div>}
+        <div className={`wa-business-cards-heading ${businessListOpen ? "is-open" : ""}`}>
+          <div className="wa-business-cards-heading-text"><strong>Fichas del negocio{businessCards.length ? ` (${businessCards.length})` : ""}</strong><span className="wa-knowledge-example">Se muestran aquí, como tarjetas, pero no están en Habilidades del agente. El agente carga solo la ficha del tema que pregunta el cliente.</span></div>
+          <button type="button" className="wa-skills-section-toggle" aria-expanded={businessListOpen} aria-controls="business-cards-list" onClick={() => setBusinessListOpen(open => !open)}><span>{businessListOpen ? "Cerrar" : "Ver fichas"}</span><ChevronDown size={15} /></button>
+        </div>
+        {businessListOpen && <div id="business-cards-list">
+          {businessCards.length === 0
+            ? <p className="wa-knowledge-import-empty">Todavía no hay fichas. Completa con información para crear la primera.</p>
+            : <div className="wa-knowledge-products">{businessCards.map((card, index) => {
+                const title = card.name.replace(/^Conocimiento:\s*/i, "");
+                const isExpanded = expandedCard === card.name;
+                const tokens = card.content ? Math.max(1, Math.round(card.content.length / 4)) : 0;
+                return <article className={`wa-knowledge-product ${isExpanded ? "is-expanded" : ""}`} key={`${card.name}-${index}`}>
+                  <button type="button" className="wa-knowledge-product-toggle" aria-expanded={isExpanded} onClick={() => setExpandedCard(isExpanded ? null : card.name)}>
+                    <span className="wa-knowledge-product-number">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="wa-knowledge-product-summary"><strong>{title}</strong><small>{card.description || "Sin descripción"} · ~{tokens.toLocaleString("es")} tokens</small></span>
+                    <span className="wa-knowledge-product-badge is-saved">Guardada</span>
+                    <ChevronDown size={17} className="wa-knowledge-chevron" />
+                  </button>
+                  {isExpanded && <div className="wa-knowledge-product-body">
+                    <p className="wa-knowledge-example"><strong>Disparadores:</strong> {card.triggers || "sin palabras clave"}</p>
+                    <div className="wa-knowledge-import-general" style={{ whiteSpace: "pre-wrap" }}>{card.content || "Sin contenido."}</div>
+                    <div className="wa-knowledge-product-actions"><button type="button" className="wa-secondary-button" onClick={() => setExpandedCard(null)}>Cerrar</button></div>
+                  </div>}
+                </article>;
+              })}</div>}
+        </div>}
       </div>
     </section>
   </div>;
