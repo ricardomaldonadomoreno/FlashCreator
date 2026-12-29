@@ -865,6 +865,7 @@ a { color: inherit; text-decoration: none; }
 
 /* Skills gallery and Markdown import */
 .wa-skills-actions { flex-wrap: wrap; margin-top: 12px; }
+.wa-skills-top-actions { margin-top: 0; margin-bottom: 12px; }
 .wa-skills-actions label.wa-secondary-button { cursor: pointer; }
 .wa-skills-actions label.wa-secondary-button.is-disabled { opacity: .55; pointer-events: none; }
 .wa-skills-section-heading { align-items: flex-start; }

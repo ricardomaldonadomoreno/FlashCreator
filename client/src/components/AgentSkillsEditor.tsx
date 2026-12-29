@@ -239,6 +239,12 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
 
       <div className="wa-skills-internal-note" role="status"><Sparkles size={15} /><p>Usar skills hace tu agente más rápido y consume menos tokens.</p></div>
 
+      <div className="wa-knowledge-import-actions wa-skills-actions wa-skills-top-actions">
+        <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
+        <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(true)} aria-haspopup="dialog"><Globe2 size={14} /> Galería de habilidades</button>
+        <button type="submit" className="wa-primary-button" disabled={saving || !hasChanges}><Save size={15} /> {saving ? "Guardando…" : "Guardar habilidades"}</button>
+      </div>
+
       {sectionOpen && <div id="agent-skills-section-body">
 
       <div className="wa-knowledge-products">
@@ -275,11 +281,6 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       </div>
 
       {skills.length === 0 && <p className="wa-knowledge-import-empty">Todavía no hay habilidades. Crea la primera con el botón siguiente; el agente responderá con las instrucciones básicas hasta que guardes alguna.</p>}
-      <div className="wa-knowledge-import-actions wa-skills-actions">
-        <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
-        <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(true)} aria-haspopup="dialog"><Globe2 size={14} /> Galería de habilidades</button>
-        <button type="submit" className="wa-primary-button" disabled={saving || !hasChanges}><Save size={15} /> {saving ? "Guardando…" : "Guardar habilidades"}</button>
-      </div>
       <p className="wa-knowledge-example">También puedes pegar el enlace de un archivo o carpeta pública de GitHub (.md/.txt) para importar sus habilidades. Para crear archivos .md con otro agente, usa las instrucciones de modelos gratuitos.</p>
 
       <div className="wa-skills-github">
@@ -294,6 +295,7 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
         <Bot size={15} />
         <p><strong>Qué hace hoy el agente interno:</strong> desde “Sobre tu negocio” puede leer una web, un GitHub público o un texto y proponer conocimientos del negocio como habilidades privadas. Todavía no escribe habilidades de comportamiento completas ni busca en GitHub por su cuenta. Importar un archivo no necesita el modelo fijo.</p>
       </div>
+      </div>}
 
       <Dialog open={galleryOpen} onOpenChange={setGalleryOpen}>
         <DialogContent className="wa-skills-gallery-dialog">
@@ -321,7 +323,6 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
           <div className="wa-skills-gallery-footer"><button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(false)}>Cerrar galería</button></div>
         </DialogContent>
       </Dialog>
-      </div>}
     </section>
 
     {error && <div className="wa-knowledge-inline-note is-error" role="alert"><CircleAlert size={15} /> {error}</div>}
