@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Bot, ChevronDown, CircleAlert, Download, Github, Globe2, Pencil, Plus, Save, Sparkles, Star, Trash2 } from "lucide-react";
+import { Bot, ChevronDown, CircleAlert, ClipboardPaste, Download, Github, Globe2, Pencil, Plus, Save, Sparkles, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -67,6 +67,9 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
   const [publishedIds, setPublishedIds] = useState<string[]>([]);
   const [githubUrl, setGithubUrl] = useState("");
   const [githubBusy, setGithubBusy] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteBusy, setPasteBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -137,6 +140,27 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
       toast.error("No se pudo importar desde GitHub", { description: githubError instanceof Error ? githubError.message : "Revisa que el repo sea público y la ruta exista." });
     } finally {
       setGithubBusy(false);
+    }
+  };
+
+  const importPastedSkill = async () => {
+    const markdown = pasteText.trim();
+    if (!markdown || pasteBusy) return;
+    setPasteBusy(true);
+    try {
+      const result = await apiRequest<{ draft: Omit<Skill, "id" | "position" | "isActive">; drafts?: Array<Omit<Skill, "id" | "position" | "isActive">> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: "habilidad-pegada.md" }) });
+      const drafts = result.drafts?.length ? result.drafts : [result.draft];
+      const imported: Skill[] = drafts.map((draft, index) => ({ ...draft, position: skills.length + index, isActive: true }));
+      setSkills(current => [...current, ...imported]);
+      setSectionOpen(true);
+      if (imported[0]) setExpandedId(skillKey(imported[0]));
+      setPasteText("");
+      setPasteOpen(false);
+      toast.success("Habilidad pegada agregada", { description: `${imported.length} habilidad${imported.length === 1 ? "" : "es"} como borrador. Revísalas y guarda con “Guardar habilidades”.` });
+    } catch (pasteError) {
+      toast.error("No se pudo agregar la habilidad pegada", { description: pasteError instanceof Error ? pasteError.message : "Revisa que sea Markdown válido." });
+    } finally {
+      setPasteBusy(false);
     }
   };
 
@@ -241,9 +265,14 @@ export default function AgentSkillsEditor({ reloadKey = 0 }: { reloadKey?: numbe
 
       <div className="wa-knowledge-import-actions wa-skills-actions wa-skills-top-actions">
         <button type="button" className="wa-secondary-button" onClick={addSkill}><Plus size={14} /> Nueva habilidad</button>
+        <button type="button" className="wa-secondary-button" onClick={() => setPasteOpen(open => !open)} aria-expanded={pasteOpen} aria-controls="wa-skills-paste-panel"><ClipboardPaste size={14} /> {pasteOpen ? "Cerrar pegado" : "Pegar Markdown"}</button>
         <button type="button" className="wa-secondary-button" onClick={() => setGalleryOpen(true)} aria-haspopup="dialog"><Globe2 size={14} /> Galería de habilidades</button>
         <button type="submit" className="wa-primary-button" disabled={saving || !hasChanges}><Save size={15} /> {saving ? "Guardando…" : "Guardar habilidades"}</button>
       </div>
+      {pasteOpen && <div id="wa-skills-paste-panel" className="wa-skills-paste-panel">
+        <label className="wa-form-field"><span className="wa-field-label">Pega el Markdown de tu habilidad</span><textarea maxLength={20000} value={pasteText} onChange={event => setPasteText(event.target.value)} placeholder={"---\nname: Mi habilidad\ndescription: Cuándo debe usarse\ntriggers: precio, pago, compra\n---\n\n# Mi habilidad\n\nEscribe aquí las reglas completas…"} rows={8} /><span className="wa-knowledge-example">Copia el bloque completo que te entregó tu agente en el chat (con --- name/description/triggers --- o envuelto en ```markdown). No necesitas crear un archivo .md. Queda como borrador: revísala y guarda.</span></label>
+        <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void importPastedSkill()} disabled={pasteBusy || !pasteText.trim()}><ClipboardPaste size={14} /> {pasteBusy ? "Agregando…" : "Agregar habilidad pegada"}</button><button type="button" className="wa-secondary-button" onClick={() => setPasteOpen(false)}>Cancelar</button></div>
+      </div>}
 
       {sectionOpen && <div id="agent-skills-section-body">
 

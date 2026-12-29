@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, CircleAlert, FileUp, Sparkles } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, ClipboardPaste, FileUp, Sparkles } from "lucide-react";
 import { Link } from "wouter";
 import { toast } from "sonner";
 import { apiRequest, supabase } from "@/lib/supabase";
@@ -31,6 +31,9 @@ export default function AgentKnowledge() {
   const [expandedCard, setExpandedCard] = useState<string | null>(null);
   const [businessListOpen, setBusinessListOpen] = useState(false);
   const [addSkillFileBusy, setAddSkillFileBusy] = useState(false);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteBusy, setPasteBusy] = useState(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -128,6 +131,35 @@ export default function AgentKnowledge() {
     }
   };
 
+  const addPastedFicha = async () => {
+    const markdown = pasteText.trim();
+    if (!markdown || pasteBusy) return;
+    setPasteBusy(true);
+    try {
+      const result = await apiRequest<{ draft: Omit<KnowledgeSkillSuggestion, "isActive">; drafts?: Array<Omit<KnowledgeSkillSuggestion, "isActive">> }>("/api/agent-skill-templates/import-markdown", { method: "POST", body: JSON.stringify({ markdown, fileName: "ficha-pegada.md" }) });
+      const drafts = result.drafts?.length ? result.drafts : [result.draft];
+      const created: BusinessCard[] = [];
+      for (const draft of drafts) {
+        const name = /^conocimiento:/i.test(draft.name.trim()) ? draft.name : `Conocimiento: ${draft.name}`;
+        await apiRequest("/api/agent-skills", { method: "POST", body: JSON.stringify({ ...draft, name, alwaysActive: false, isActive: true }) });
+        created.push({ name, description: draft.description, content: draft.content, triggers: draft.triggers });
+      }
+      setBusinessCards(current => {
+        const seen = new Set(current.map(card => card.name));
+        return [...created.filter(card => !seen.has(card.name)), ...current];
+      });
+      setBusinessListOpen(true);
+      setSkillsReloadKey(key => key + 1);
+      setPasteText("");
+      setPasteOpen(false);
+      toast.success("Fichas agregadas", { description: `${created.length} ficha${created.length === 1 ? "" : "s"} pegada${created.length === 1 ? "" : "s"} en Datos del negocio. No se usó tu modelo.` });
+    } catch (pasteError) {
+      toast.error("No se pudo agregar la ficha pegada", { description: pasteError instanceof Error ? pasteError.message : "Revisa que sea Markdown válido." });
+    } finally {
+      setPasteBusy(false);
+    }
+  };
+
   const applyImportProposal = async () => {
     if (!importProposal) return;
     const created: BusinessCard[] = [];
@@ -221,7 +253,11 @@ export default function AgentKnowledge() {
 
     <section className="wa-knowledge-section" id="business-library" aria-labelledby="business-library-title">
       <div className="wa-knowledge-section-heading"><span className="wa-knowledge-step">02</span><div><h3 id="business-library-title">Datos del negocio</h3><p>La biblioteca de lo que tu negocio vende y ofrece. Se crea desde “Completar con información” como fichas por tema, incluidos productos, y el agente las carga solo cuando el cliente pregunta por ese tema.</p></div></div>
-      <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><span className="wa-knowledge-import-toolbar-actions"><label className={`wa-secondary-button ${addSkillFileBusy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {addSkillFileBusy ? "Agregando…" : "Agregar ficha"}<input type="file" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={addSkillFileBusy || !supabase} onChange={event => { void addSkillFile(event.target.files); event.currentTarget.value = ""; }} /></label><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></span></div>
+      <div className="wa-knowledge-import-toolbar"><span>¿Tienes la información en una página o documento?</span><span className="wa-knowledge-import-toolbar-actions"><label className={`wa-secondary-button ${addSkillFileBusy || !supabase ? "is-disabled" : ""}`}><FileUp size={14} /> {addSkillFileBusy ? "Agregando…" : "Agregar ficha"}<input type="file" multiple accept=".md,.markdown,.txt,text/markdown,text/plain" hidden disabled={addSkillFileBusy || !supabase} onChange={event => { void addSkillFile(event.target.files); event.currentTarget.value = ""; }} /></label><button type="button" className="wa-secondary-button" onClick={() => setPasteOpen(open => !open)} aria-expanded={pasteOpen} aria-controls="wa-business-paste-panel"><ClipboardPaste size={14} /> {pasteOpen ? "Cerrar pegado" : "Pegar Markdown"}</button><button type="button" className="wa-secondary-button" onClick={() => { setImportOpen(open => !open); setImportProposal(null); }}><Sparkles size={14} /> {importOpen ? "Cerrar importador" : "Completar con información"}</button></span></div>
+      {pasteOpen && <div id="wa-business-paste-panel" className="wa-skills-paste-panel">
+        <label className="wa-form-field"><span className="wa-field-label">Pega el Markdown de tus fichas del negocio</span><textarea maxLength={20000} value={pasteText} onChange={event => setPasteText(event.target.value)} placeholder={"---\nname: Conocimiento: Precios\ndescription: Cuándo debe usarse esta ficha\ntriggers: precio, pago, costo\n---\n\n# Precios\n\nEscribe aquí solo los datos reales de tu negocio…"} rows={8} /><span className="wa-knowledge-example">Copia el bloque completo que te entregó tu agente en el chat (con --- name/description/triggers --- o envuelto en ```markdown). No necesitas crear un archivo .md. Son fichas privadas de tu negocio: no se comparten ni van a la biblioteca de skills.</span></label>
+        <div className="wa-knowledge-import-actions"><button type="button" className="wa-primary-button" onClick={() => void addPastedFicha()} disabled={pasteBusy || !pasteText.trim() || !supabase}><ClipboardPaste size={14} /> {pasteBusy ? "Agregando…" : "Agregar ficha pegada"}</button><button type="button" className="wa-secondary-button" onClick={() => setPasteOpen(false)}>Cancelar</button></div>
+      </div>}
       {importOpen && <div className="wa-knowledge-importer">
         <p className="wa-knowledge-inline-note" role="note"><CircleAlert size={15} /><span>Si usas modelo free puede que no funcione. Usa las instrucciones: <Link href="/ajustes/conocimiento/modelos-free">/ajustes/conocimiento/modelos-free</Link></span></p>
         <label className="wa-form-field"><span className="wa-field-label">Enlace público, texto o archivo del negocio</span><textarea maxLength={30000} value={importSource} onChange={event => setImportSource(event.target.value)} placeholder="Pega una URL pública (https://…) o copia aquí la información del negocio." rows={4} /><span className="wa-knowledge-example">El agente extrae los datos de este texto y los maqueta en Markdown como fichas del negocio. Si pegas la página principal de tu sitio, también revisamos sus subpáginas del mismo sitio. La página debe ser pública y accesible sin iniciar sesión. También puedes subir un archivo .txt o .md.</span></label>
