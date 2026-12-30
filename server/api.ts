@@ -8,6 +8,7 @@ import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./sec
 import { readPublicWebPage, readPublicWebPageWithSubpages } from "./security/publicWebPage.js";
 import { isAutomaticFreeChain, isFreeChatModel, isTextOnlyChatModel, openRouterTextChatModelsUrl, resolveOpenRouterChain, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
 import { shouldTryNextModelMode } from "./security/openrouterFallback.js";
+import { alternateOpenRouterProtocol, buildOpenRouterChatCompletionsRequest, buildOpenRouterMessagesRequest, isOpenRouterProtocolUnsupported, normalizeOpenRouterMessagesResponse, openRouterEndpoint, type OpenRouterProtocol } from "./security/openrouterMessages.js";
 import { estimateTokens, selectRelevantSkills, splitInstructionsIntoSkills, type AgentSkill, type AgentSkillMetadata } from "./security/agentSkills.js";
 import { buildAgentSystemPrompt as formatAgentSystemPrompt, limitAgentHistory, type AgentPromptPurpose } from "./security/agentContext.js";
 import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./security/agentSkillTemplates.js";
@@ -171,6 +172,29 @@ async function readStreamingResponse(response: Response): Promise<any> {
   return { choices: [{ message: { content: text } }] };
 }
 
+async function sendOpenRouterRequest(apiKey: string, payload: Record<string, any>, model: string, headers: Record<string, string>, timeoutMs: number, preferredProtocol: OpenRouterProtocol = "messages") {
+  const send = async (protocol: OpenRouterProtocol) => {
+    const requestBody = protocol === "messages"
+      ? buildOpenRouterMessagesRequest(payload, model)
+      : buildOpenRouterChatCompletionsRequest(payload, model);
+    const response = await fetch(openRouterEndpoint(protocol), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ ...requestBody, provider: { allow_fallbacks: true, require_parameters: false } }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const rawResult = await readStreamingResponse(response);
+    const result = response.ok && protocol === "messages" ? normalizeOpenRouterMessagesResponse(rawResult) : rawResult;
+    return { response, result, protocol };
+  };
+
+  let attempt = await send(preferredProtocol);
+  if (!attempt.response.ok && isOpenRouterProtocolUnsupported(attempt.response.status, attempt.result)) {
+    attempt = await send(alternateOpenRouterProtocol(preferredProtocol));
+  }
+  return attempt;
+}
+
 function sleepMs(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
@@ -272,24 +296,24 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
     const model = candidates[index];
     if (automaticFreeChain) console.info(`[openrouter:auto] probando ${index + 1}/${candidates.length}: ${model}`);
     let response: Response;
+    let result: any;
+    let protocol: OpenRouterProtocol = "messages";
     try {
       // ponytail: en automático primero va el ping mínimo; el payload real
       // solo viaja al modelo que ya lo superó (ver bloque response.ok).
-      const ping = automaticFreeChain
-        ? await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers,
-            body: JSON.stringify({ ...AUTO_PING_PAYLOAD, model, stream: false, provider: { allow_fallbacks: true, require_parameters: false } }),
-            signal: AbortSignal.timeout(timeoutMs),
-          })
+      const pingAttempt = automaticFreeChain
+        ? await sendOpenRouterRequest(apiKey, AUTO_PING_PAYLOAD, model, headers, timeoutMs)
         : null;
-      const pingResult: any = ping ? await readStreamingResponse(ping) : null;
+      const ping = pingAttempt?.response ?? null;
+      const pingResult: any = pingAttempt?.result ?? null;
       const pingContent = pingResult?.choices?.[0]?.message?.content;
       const pingOk = !ping || (ping.ok && typeof pingContent === "string" && pingContent.trim());
+      if (pingAttempt) protocol = pingAttempt.protocol;
       if (ping && !pingOk) {
         // El candidato no superó el ping: se anota SU error y se salta al
         // siguiente, sin haber gastado el mensaje real en él.
         response = ping;
+        result = pingResult;
         lastResponse = ping;
         lastResult = pingResult;
         lastModel = model;
@@ -312,12 +336,9 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
         }
         continue;
       }
-      response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ ...payload, model, stream: false, provider: { allow_fallbacks: true, require_parameters: false } }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const requestAttempt = await sendOpenRouterRequest(apiKey, payload, model, headers, timeoutMs, protocol);
+      response = requestAttempt.response;
+      result = requestAttempt.result;
     } catch (error) {
       // ponytail: timeout/red de UN modelo no aborta la cadena: se anota como su error y se salta al siguiente, igual que un 429.
       const reason = error instanceof Error ? error.message : "error de red";
@@ -328,7 +349,6 @@ async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, 
       if (index < candidates.length - 1) continue;
       break;
     }
-    const result: any = await readStreamingResponse(response);
     const detail = typeof result?.error?.message === "string" ? result.error.message.toLowerCase() : "";
     lastResponse = response;
     lastResult = result;
@@ -743,7 +763,7 @@ export function registerApiRoutes(app: Express) {
       try {
         const { response, result, models } = await fetchOpenRouterTextChatModels(apiKey);
         if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
-        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo compatible con respuestas de texto y Chat Completions.");
+        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo de texto compatible con Messages o Chat Completions.");
       } catch { return jsonError(res, 502, "No se pudo comprobar que el modelo de OpenRouter admita respuestas de texto."); }
     }
     try {
