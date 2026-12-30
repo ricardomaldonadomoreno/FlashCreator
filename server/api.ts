@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret } from "./security/crypto.js";
 import { canAdvanceStatus, hashVerifyToken, isWithinCustomerCareWindow, verifyMetaSignature, verifyWebhookToken, type DeliveryStatus } from "./security/meta.js";
@@ -73,6 +74,10 @@ function providerErrorMessage(result: any, status: number): string {
   const detail = typeof result?.error?.message === "string" ? result.error.message.trim() : "";
   const code = typeof result?.error?.code === "number" || typeof result?.error?.code === "string" ? ` código ${result.error.code}` : "";
   return detail ? `El proveedor rechazó la solicitud (HTTP ${status}${code}): ${detail}` : `El proveedor rechazó la solicitud (HTTP ${status}).`;
+}
+
+function newPublicSlug() {
+  return randomBytes(6).toString("hex");
 }
 
 // Catálogo de OpenRouter SIN caché: cada resolución pide la lista vigente,
@@ -238,7 +243,13 @@ async function requestOpenRouter(apiKey: string, payload: Record<string, any>, p
 const AUTO_PING_PAYLOAD = { temperature: 0, max_tokens: 1, messages: [{ role: "user", content: "ping" }] };
 
 async function tryOpenRouterChain(apiKey: string, payload: Record<string, any>, preferredModel: string, fallbackModels: string[] = [], automaticFreeChain = false, pass = 1, timeoutMs = OPENROUTER_MODEL_TIMEOUT_MS) {
-  const headers = { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://flash-creator-three.vercel.app", "X-Title": "Im Bot" };
+  const publicAppUrl = process.env.PUBLIC_APP_URL?.trim();
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+    ...(publicAppUrl ? { "HTTP-Referer": publicAppUrl } : {}),
+    "X-Title": "Im Bot",
+  };
   // Sin corte artificial: la cadena es la lista completa que manda
   // OpenRouter y cada candidato solo se prueba si el anterior falló por
   // cuota/disponibilidad. Una sola petición por modelo, sin streaming:
@@ -884,10 +895,11 @@ export function registerApiRoutes(app: Express) {
   app.put("/api/agent-config/public", asyncRoute(async (req, res) => {
     const auth = await requireUser(req, res);
     if (!auth) return;
-    const rawSlug = typeof req.body?.slug === "string" ? req.body.slug.trim().toLowerCase() : "";
     const enabled = req.body?.enabled === true;
     const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 80) : "";
-    if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(rawSlug)) return jsonError(res, 400, "Elige un enlace de 3 a 40 caracteres: solo letras minúsculas, números y guiones, empezando con letra o número.");
+    const { data: current, error: currentError } = await auth.db.from("agent_config").select("public_slug").eq("owner_id", auth.id).maybeSingle();
+    if (currentError) return jsonError(res, 500, "No se pudo cargar el enlace público.");
+    const rawSlug = current?.public_slug || newPublicSlug();
     const { data, error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, public_slug: rawSlug, public_chat_enabled: enabled, public_display_name: displayName }, { onConflict: "owner_id" }).select("public_slug,public_chat_enabled,public_display_name").single();
     if (error) return jsonError(res, 500, error.code === "23505" ? "Ese enlace ya lo usa otro negocio. Elige otro." : "No se pudo guardar el enlace público.");
     return res.json({ publicSlug: data.public_slug, publicChatEnabled: data.public_chat_enabled, publicDisplayName: data.public_display_name });

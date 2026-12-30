@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Globe } from "lucide-react";
 import WaAppShell from "@/components/WaAppShell";
 import PublicChatSettings from "@/components/PublicChatSettings";
 import WebChatEmbed from "@/components/WebChatEmbed";
 import { apiRequest, supabase } from "@/lib/supabase";
+import { getPublicChatUrl } from "@/lib/publicChat";
 import { useSettings, SettingsContext, emptySettings, type SettingsResponse } from "./settings/settings-context";
 
 export type PublicConfig = { publicSlug: string | null; publicChatEnabled: boolean; publicDisplayName: string };
@@ -22,8 +22,8 @@ function WebChatPageInner() {
   useEffect(() => { loadPublicPath(); }, []);
 
   const publicPath = publicConfig?.publicChatEnabled && publicConfig.publicSlug ? `/chat/${publicConfig.publicSlug}` : null;
-  const publicUrl = publicPath ? `${window.location.origin}${publicPath}` : "";
-  const displayName = publicConfig?.publicDisplayName?.trim() || publicConfig?.publicSlug || "Chat";
+  const publicUrl = publicPath ? getPublicChatUrl(publicPath) : "";
+  const displayName = publicConfig?.publicDisplayName?.trim() || "Nuestro agente";
 
   return (
     <div className="wa-settings-page">
@@ -39,17 +39,6 @@ function WebChatPageInner() {
           loading={Boolean(supabase) && publicConfig === null}
           onSaved={setPublicConfig}
         />
-        {publicPath && (
-          <section className="wa-connection-card" aria-label="Vista previa de tu chat web">
-            <div className="wa-card-heading">
-              <div className="wa-provider-icon wa-openrouter-provider"><Globe size={20} /></div>
-              <div><h2>Así lo ven tus visitantes</h2><p>Abre tu enlace público en una ventana nueva para comprobarlo como visitante.</p></div>
-            </div>
-            <div className="wa-card-actions">
-              <a className="wa-primary-button" href={publicPath} target="_blank" rel="noreferrer">Abrir mi chat público</a>
-            </div>
-          </section>
-        )}
         {publicPath && <WebChatEmbed publicUrl={publicUrl} displayName={displayName} />}
       </div>
     </div>
