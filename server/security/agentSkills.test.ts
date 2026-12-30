@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSkillsPromptBlock, estimateTokens, selectSkills, skillRelevance, splitInstructionsIntoSkills, type AgentSkill } from "./agentSkills.js";
+import { buildSkillsPromptBlock, estimateTokens, selectRelevantSkills, skillRelevance, splitInstructionsIntoSkills, type AgentSkill, type AgentSkillMetadata } from "./agentSkills.js";
 
 const skill = (overrides: Partial<AgentSkill>): AgentSkill => ({
   id: overrides.id ?? Math.random().toString(36).slice(2),
@@ -14,30 +14,40 @@ const skill = (overrides: Partial<AgentSkill>): AgentSkill => ({
   ...overrides,
 });
 
+const metadata = (item: AgentSkill): AgentSkillMetadata => ({
+  id: item.id,
+  owner_id: item.owner_id,
+  name: item.name,
+  description: item.description,
+  triggers: item.triggers,
+  always_active: item.always_active,
+  is_active: item.is_active,
+  position: item.position,
+});
+
 describe("agent skills selection", () => {
-  it("always includes always-active skills and matches by triggers", () => {
+  it("always includes active base skills and only matched skills", () => {
     const base = skill({ id: "a", name: "Base", always_active: true, triggers: "" });
     const sales = skill({ id: "b", name: "Ventas", triggers: "precio" });
     const support = skill({ id: "c", name: "Soporte", description: "Problemas técnicos", triggers: "falla, error", content: "Contenido de soporte." });
-    const selection = selectSkills([base, sales, support], "¿Cuál es el precio del curso?");
-    expect(selection.alwaysSkills.map(s => s.id)).toEqual(["a"]);
-    expect(selection.matchedSkills.map(s => s.id)).toEqual(["b"]);
-    expect(selection.indexEntries.map(s => s.name)).toEqual(["Soporte"]);
+    const selected = selectRelevantSkills([base, sales, support].map(metadata), "¿Cuál es el precio del curso?");
+    expect(selected.map(item => item.id)).toEqual(["a", "b"]);
   });
 
-  it("ignores inactive skills", () => {
+  it("ignores inactive and irrelevant skills", () => {
     const inactive = skill({ id: "x", is_active: false, triggers: "precio" });
-    const selection = selectSkills([inactive], "precio");
-    expect(selection.matchedSkills).toHaveLength(0);
-    expect(selection.indexEntries).toHaveLength(0);
+    const irrelevant = skill({ id: "y", triggers: "error, falla" });
+    expect(selectRelevantSkills([inactive, irrelevant].map(metadata), "hola")).toEqual([]);
   });
 
-  it("limits matched skills and estimates tokens", () => {
-    const many = [0, 1, 2, 3, 4].map(i => skill({ id: `s${i}`, position: i, triggers: "precio", content: "x".repeat(400) }));
-    const selection = selectSkills(many, "precio");
-    expect(selection.matchedSkills).toHaveLength(3);
-    expect(selection.estimatedTokens).toBeLessThan(selection.estimatedFullTokens);
-    expect(estimateTokens("12345678")).toBe(2);
+  it("selects at most one matched skill by default", () => {
+    const many = [0, 1, 2, 3, 4].map(i => skill({ id: `s${i}`, position: i, triggers: "precio" }));
+    expect(selectRelevantSkills(many.map(metadata), "precio").map(item => item.id)).toEqual(["s0"]);
+  });
+
+  it("uses recent conversation text to resolve short follow-ups", () => {
+    const sales = skill({ id: "sales", triggers: "forma de pago" });
+    expect(selectRelevantSkills([metadata(sales)], "¿y aceptan tarjeta?", "¿Qué forma de pago aceptan?")).toHaveLength(1);
   });
 
   it("scores trigger phrases above generic word overlap", () => {
@@ -46,13 +56,15 @@ describe("agent skills selection", () => {
     expect(skillRelevance(a, "¿Qué forma de pago aceptan?")).toBeGreaterThan(skillRelevance(b, "¿Qué forma de pago aceptan?"));
   });
 
-  it("builds a prompt block with full content only for included skills", () => {
-    const always = skill({ id: "a", name: "Base", content: "REGLA BASE", always_active: true, triggers: "" });
-    const extra = skill({ id: "b", name: "Extra", description: "Descripción extra", content: "SECRETO_EXTRA", triggers: "precio" });
-    const block = buildSkillsPromptBlock(selectSkills([always, extra], "hola"));
+  it("includes only selected skill bodies and caps their prompt size", () => {
+    const selected = skill({ id: "a", name: "Base", content: "REGLA BASE", always_active: true, triggers: "" });
+    const unselected = skill({ id: "b", name: "Extra", description: "Descripción extra", content: "SECRETO_EXTRA", triggers: "precio" });
+    const block = buildSkillsPromptBlock([selected]);
     expect(block).toContain("REGLA BASE");
-    expect(block).toContain("Extra");
     expect(block).not.toContain("SECRETO_EXTRA");
+    expect(buildSkillsPromptBlock([skill({ content: "x".repeat(1000) })], 200).length).toBeLessThanOrEqual(200);
+    expect(estimateTokens("12345678")).toBe(2);
+    expect(unselected.content).toBe("SECRETO_EXTRA");
   });
 
   it("splits numbered instructions into editable skills without losing text", () => {
@@ -61,7 +73,7 @@ describe("agent skills selection", () => {
     expect(parts.length).toBe(4);
     expect(parts[0].alwaysActive).toBe(true);
     expect(parts[1].name).toContain("Visión General");
-    expect(parts.map(p => p.content).join("\n")).toContain("Texto de la segunda sección");
+    expect(parts.map(part => part.content).join("\n")).toContain("Texto de la segunda sección");
     expect(parts[2].alwaysActive).toBe(false);
   });
 

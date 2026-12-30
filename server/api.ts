@@ -8,7 +8,8 @@ import { requestOpenAICompatible, validateOpenAICompatibleEndpoint } from "./sec
 import { readPublicWebPage, readPublicWebPageWithSubpages } from "./security/publicWebPage.js";
 import { isAutomaticFreeChain, isFreeChatModel, isTextOnlyChatModel, openRouterTextChatModelsUrl, resolveOpenRouterChain, selectDynamicFreeChatModels } from "./security/openrouterModels.js";
 import { shouldTryNextModelMode } from "./security/openrouterFallback.js";
-import { buildSkillsPromptBlock, estimateTokens, selectSkills, splitInstructionsIntoSkills, type AgentSkill } from "./security/agentSkills.js";
+import { estimateTokens, selectRelevantSkills, splitInstructionsIntoSkills, type AgentSkill, type AgentSkillMetadata } from "./security/agentSkills.js";
+import { buildAgentSystemPrompt as formatAgentSystemPrompt, limitAgentHistory, type AgentPromptPurpose } from "./security/agentContext.js";
 import { OFFICIAL_SKILL_TEMPLATES, parseMarkdownSkill, parseMarkdownSkills } from "./security/agentSkillTemplates.js";
 import { isGithubUrl, readGithubTextFiles } from "./security/githubRepo.js";
 import { KNOWLEDGE_MARKDOWN_INSTRUCTIONS, parseKnowledgeMarkdown } from "./security/knowledgeMarkdownImport.js";
@@ -518,6 +519,43 @@ async function loadAgentSkills(db: Supabase, ownerId: string): Promise<AgentSkil
   return (data as AgentSkill[]).map(skill => ({ ...skill, source_template_id: null }));
 }
 
+async function loadRelevantAgentSkills(db: Supabase, ownerId: string, userText: string, recentText = ""): Promise<AgentSkill[]> {
+  const { data: metadataRows, error: metadataError } = await db.from("agent_skills")
+    .select("id,owner_id,name,description,triggers,always_active,is_active,position")
+    .eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true });
+  if (metadataError || !metadataRows?.length) return [];
+  const selected = selectRelevantSkills(metadataRows as AgentSkillMetadata[], userText, recentText);
+  if (!selected.length) return [];
+  const { data: contentRows, error: contentError } = await db.from("agent_skills")
+    .select("id,owner_id,name,description,content,triggers,always_active,is_active,position")
+    .eq("owner_id", ownerId).eq("is_active", true).in("id", selected.map(skill => skill.id));
+  if (contentError || !contentRows?.length) return [];
+  const byId = new Map((contentRows as AgentSkill[]).map(skill => [skill.id, skill]));
+  return selected.map(skill => byId.get(skill.id)).filter((skill): skill is AgentSkill => Boolean(skill));
+}
+
+async function buildAgentContext(db: Supabase, ownerId: string, userText: string, history: Array<{ role: string; content: string }>, purpose: AgentPromptPurpose) {
+  const boundedHistory = limitAgentHistory(history);
+  const recentText = boundedHistory.slice(-4).map(item => item.content).join("\n");
+  const [{ data: config }, { data: products }, skills] = await Promise.all([
+    db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
+    db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),
+    loadRelevantAgentSkills(db, ownerId, userText, recentText),
+  ]);
+  return {
+    systemPrompt: formatAgentSystemPrompt({
+      intro: "Eres el agente de Im Bot. Sigue las instrucciones pertinentes del negocio.",
+      skills,
+      legacyInstructions: config?.agent_instructions ?? "",
+      generalKnowledge: config?.general_knowledge ?? "",
+      products: products ?? [],
+      userText,
+      purpose,
+    }),
+    history: boundedHistory,
+  };
+}
+
 type SkillTemplate = {
   id: string;
   owner_id: string | null;
@@ -545,14 +583,7 @@ async function ensureOfficialSkillTemplates(db: Supabase) {
   await db.from("agent_skill_templates").insert(OFFICIAL_SKILL_TEMPLATES.map(template => ({ name: template.name, description: template.description, content: template.content, triggers: template.triggers, always_active: template.alwaysActive, category: template.category, is_official: true, is_published: true })));
 }
 
-function buildAgentSystemPrompt(options: { intro: string; skills: AgentSkill[]; legacyInstructions: string; generalKnowledge: string; products: any[]; userText: string; recentText?: string; closing: string }) {
-  const skillsBlock = options.skills.length ? buildSkillsPromptBlock(selectSkills(options.skills, options.userText, options.recentText ?? "")) : "";
-  const instructionsBlock = skillsBlock || options.legacyInstructions || "Responde en español, de forma clara, amable y natural.";
-  const catalog = (options.products ?? []).map((product: any) => JSON.stringify(product)).join("\n") || "No hay productos cargados.";
-  return `${options.intro}\n${instructionsBlock}\n\nInformación general:\n${options.generalKnowledge || "No hay información general cargada."}\n\nCatálogo:\n${catalog}\n\n${options.closing}`;
-}
-
-type AgentReplyResult = { reply: string; modelUsed: string; usedFallback: boolean; skillsUsed: string[]; estimatedSkillTokens: number; estimatedFullSkillTokens: number };
+type AgentReplyResult = { reply: string; modelUsed: string; usedFallback: boolean };
 
 async function generateAgentReply(db: Supabase, ownerId: string, message: string, history: Array<{ role: string; content: string }>, options: { includeKnowledge?: boolean } = {}) {
   const { data: provider } = await db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,fallback_models,fallback_free_only").eq("owner_id", ownerId).eq("is_active", true).maybeSingle();
@@ -565,22 +596,13 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   // gratuito fijo aunque el ping básico de Ajustes sí pasaba).
   if (!provider?.encrypted_api_key || !provider.model) throw new Error("no_provider_configured");
   const includeKnowledge = options.includeKnowledge !== false;
-  let skillsUsed: string[] = [];
-  let estimatedSkillTokens = 0;
-  let estimatedFullSkillTokens = 0;
   let systemPrompt: string;
+  const boundedHistory = limitAgentHistory(history);
+  let contextHistory = boundedHistory;
   if (includeKnowledge) {
-    const [{ data: config }, { data: products }] = await Promise.all([
-      db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
-      db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),
-    ]);
-    const skills = await loadAgentSkills(db, ownerId);
-    const recentText = history.map(item => item.content).join("\n");
-    const selection = skills.length ? selectSkills(skills, message, recentText) : null;
-    skillsUsed = selection ? [...selection.alwaysSkills, ...selection.matchedSkills].map(skill => skill.name) : [];
-    estimatedSkillTokens = selection?.estimatedTokens ?? 0;
-    estimatedFullSkillTokens = selection?.estimatedFullTokens ?? 0;
-    systemPrompt = buildAgentSystemPrompt({ intro: "Eres el agente de Im Bot. Sigue estas instrucciones:", skills, legacyInstructions: config?.agent_instructions || "", generalKnowledge: config?.general_knowledge || "", products: products ?? [], userText: message, recentText, closing: "No inventes datos. Si falta información, dilo claramente. Puedes recomendar productos cuando sean relevantes." });
+    const context = await buildAgentContext(db, ownerId, message, history, "customer_reply");
+    systemPrompt = context.systemPrompt;
+    contextHistory = context.history;
   } else {
     systemPrompt = "Eres el agente de Im Bot. Responde en español, de forma clara, amable y natural. Esta es una prueba de conexión: no uses conocimiento del negocio. Si falta información, dilo claramente.";
   }
@@ -593,7 +615,7 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   // responde en OpenRouter, no esta app (fijarlo provocaba 402 por tokens).
   const chatPayload = { temperature: 0.5, messages: [
       { role: "system", content: systemPrompt },
-      ...history,
+      ...contextHistory,
       { role: "user", content: message },
     ] };
   const chatStartedAt = Date.now();
@@ -613,7 +635,7 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
   const reply = providerReplyText(result);
   if (!reply.trim()) throw new Error("empty_provider_reply");
-  return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model, skillsUsed, estimatedSkillTokens, estimatedFullSkillTokens };
+  return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model };
 }
 
 function parseDate(value: unknown): string {
@@ -1175,7 +1197,7 @@ export function registerApiRoutes(app: Express) {
     const auth = await requireUser(req, res);
     if (!auth) return;
     const message = asText(req.body?.message, 4000);
-    const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
+    const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-6) : [];
     if (!message) return jsonError(res, 400, "Escribe un mensaje para probar el agente.");
     try {
       // /probar-agente NO se conecta a la base de conocimiento: prueba solo
@@ -1212,7 +1234,7 @@ export function registerApiRoutes(app: Express) {
     if (!/^[a-z0-9][a-z0-9-]{2,39}$/.test(slug)) return jsonError(res, 404, "Este chat no existe.");
     const message = asText(req.body?.message, 4000);
     if (!message) return jsonError(res, 400, "Escribe un mensaje.");
-    const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-12) : [];
+    const history = Array.isArray(req.body?.messages) ? req.body.messages.filter((item: any) => (item?.role === "user" || item?.role === "assistant") && typeof item?.content === "string").slice(-6) : [];
     const { data: config, error } = await db.from("agent_config").select("owner_id,public_chat_enabled").eq("public_slug", slug).maybeSingle();
     if (error || !config || !config.public_chat_enabled) return jsonError(res, 404, "Este chat no está disponible.", "chat_disabled");
     try {
@@ -1518,28 +1540,29 @@ export function registerApiRoutes(app: Express) {
     const auth = await requireUser(req, res);
     if (!auth) return;
     const { data: provider } = await auth.db.from("agent_providers").select("provider,encrypted_api_key,base_url,model,fallback_models,fallback_free_only").eq("owner_id", auth.id).eq("is_active", true).maybeSingle();
-    const [{ data: config }, { data: products }] = await Promise.all([
-      auth.db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", auth.id).maybeSingle(),
-      auth.db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", auth.id).eq("is_active", true).order("position", { ascending: true }).limit(3),
-    ]);
     if (!provider?.encrypted_api_key || (!provider.model && !isAutomaticFreeChain(provider))) return jsonError(res, 409, "Configura un proveedor activo y un ID de modelo en Agente antes de pedir un borrador.");
     const { data: conversation } = await auth.db.from("conversations").select("id").eq("id", req.params.id).eq("owner_id", auth.id).maybeSingle();
     if (!conversation) return jsonError(res, 404, "No se encontró la conversación.");
-    const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(30);
+    const { data: messages, error } = await auth.db.from("messages").select("direction,body,created_at").eq("owner_id", auth.id).eq("conversation_id", req.params.id).order("created_at", { ascending: false }).limit(12);
     if (error) return jsonError(res, 500, "No se pudo preparar el contexto.");
     try {
-      const skills = await loadAgentSkills(auth.db, auth.id);
       const orderedMessages = [...(messages ?? [])].reverse();
-      const lastInbound = [...orderedMessages].reverse().find((message: any) => message.direction === "inbound");
-      const recentText = orderedMessages.map((message: any) => String(message.body ?? "")).join("\n");
-      const systemPrompt = buildAgentSystemPrompt({ intro: "Reglas base de Im Bot:", skills, legacyInstructions: config?.agent_instructions ?? "", generalKnowledge: config?.general_knowledge ?? "", products: products ?? [], userText: String(lastInbound?.body ?? ""), recentText, closing: "Prepara solamente un borrador para que una persona lo revise. Nunca afirmes que el mensaje fue enviado." });
+      let lastInboundIndex = -1;
+      for (let index = orderedMessages.length - 1; index >= 0; index -= 1) {
+        if (orderedMessages[index].direction === "inbound") { lastInboundIndex = index; break; }
+      }
+      if (lastInboundIndex < 0) return jsonError(res, 409, "No hay un mensaje entrante para preparar un borrador.");
+      const currentText = String(orderedMessages[lastInboundIndex].body ?? "").slice(0, 4000);
+      const history = orderedMessages.slice(0, lastInboundIndex).map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body ?? "") }));
+      const context = await buildAgentContext(auth.db, auth.id, currentText, history, "human_review_draft");
       const apiKey = decryptSecret(provider.encrypted_api_key);
       const call = provider.provider === "openrouter"
         ? await resolveOpenRouterCall(provider, apiKey)
         : { model: provider.model, fallbackModels: provider.fallback_models ?? [] };
       const { response, result, model: modelUsed } = await requestProvider(provider.provider, apiKey, { temperature: 0.5, messages: [
-          { role: "system", content: systemPrompt },
-          ...(messages ?? []).reverse().map((message: any) => ({ role: message.direction === "inbound" ? "user" : "assistant", content: String(message.body).slice(0, 2000) })),
+          { role: "system", content: context.systemPrompt },
+          ...context.history,
+          { role: "user", content: currentText },
         ] }, call.model, provider.base_url, call.fallbackModels, isAutomaticFreeChain(provider));
       if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
       const draft = result.choices?.[0]?.message?.content;

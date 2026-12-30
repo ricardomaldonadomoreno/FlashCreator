@@ -104,7 +104,7 @@ export default function PublicChat() {
   }, [messages, sending, chatAlert]);
 
   const attemptSend = async (message: string) => {
-    const history = messages.map(({ role, content }) => ({ role, content }));
+    const history = messages.slice(-6).map(({ role, content }) => ({ role, content: content.slice(0, 900) }));
     const userMessage: Message = { role: "user", content: message, time: nowTime() };
     const next = [...messages, userMessage];
     setMessages(next);

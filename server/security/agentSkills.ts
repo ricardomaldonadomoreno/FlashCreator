@@ -13,6 +13,8 @@ export type AgentSkill = {
   updated_at?: string;
 };
 
+export type AgentSkillMetadata = Pick<AgentSkill, "id" | "owner_id" | "name" | "description" | "triggers" | "always_active" | "is_active" | "position">;
+
 export function estimateTokens(text: string): number {
   if (!text) return 0;
   return Math.max(1, Math.round(text.length / 4));
@@ -41,7 +43,7 @@ const STOP_WORDS = new Set([
   "si", "no", "me", "te", "se", "lo", "le", "les", "mi", "tu", "su", "al", "ya", "hoy",
 ]);
 
-export function skillRelevance(skill: AgentSkill, userText: string, recentText = ""): number {
+export function skillRelevance(skill: Pick<AgentSkill, "name" | "description" | "triggers">, userText: string, recentText = ""): number {
   const text = normalize(`${userText} ${recentText}`);
   if (!text) return 0;
   let score = 0;
@@ -58,53 +60,32 @@ export function skillRelevance(skill: AgentSkill, userText: string, recentText =
   return score;
 }
 
-export type SkillSelection = {
-  alwaysSkills: AgentSkill[];
-  matchedSkills: AgentSkill[];
-  indexEntries: Array<{ name: string; description: string }>;
-  estimatedTokens: number;
-  estimatedFullTokens: number;
-};
-
-export function selectSkills(skills: AgentSkill[], userText: string, recentText = "", maxMatched = 3): SkillSelection {
+export function selectRelevantSkills(skills: AgentSkillMetadata[], userText: string, recentText = "", maxMatched = 1): AgentSkillMetadata[] {
   const active = (skills ?? []).filter(skill => skill.is_active);
   const alwaysSkills = active.filter(skill => skill.always_active);
-  const scored = active
+  const matchedSkills = active
     .filter(skill => !skill.always_active)
     .map(skill => ({ skill, score: skillRelevance(skill, userText, recentText) }))
     .filter(entry => entry.score > 0)
     .sort((a, b) => b.score - a.score || a.skill.position - b.skill.position)
     .slice(0, maxMatched)
     .map(entry => entry.skill);
-  const included = [...alwaysSkills, ...scored];
-  const includedIds = new Set(included.map(skill => skill.id));
-  const indexEntries = active
-    .filter(skill => !includedIds.has(skill.id))
-    .map(skill => ({ name: skill.name, description: skill.description }));
-  const includedText = included.map(skill => `${skill.name}\n${skill.content}`).join("\n");
-  const fullText = active.map(skill => `${skill.name}\n${skill.content}`).join("\n");
-  return {
-    alwaysSkills,
-    matchedSkills: scored,
-    indexEntries,
-    estimatedTokens: estimateTokens(includedText),
-    estimatedFullTokens: estimateTokens(fullText),
-  };
+  return [...alwaysSkills, ...matchedSkills];
 }
 
-export function buildSkillsPromptBlock(selection: SkillSelection): string {
-  const parts: string[] = [];
-  const included = [...selection.alwaysSkills, ...selection.matchedSkills];
-  if (included.length) {
-    parts.push("Habilidades activas para esta conversación:\n" + included.map(skill => `## ${skill.name}\n${skill.content}`).join("\n\n"));
+export function buildSkillsPromptBlock(skills: AgentSkill[], maxChars = 4_800): string {
+  const heading = "Skills pertinentes seleccionadas para esta consulta:";
+  let remaining = Math.max(0, maxChars - heading.length - 1);
+  const included: string[] = [];
+  for (const skill of skills) {
+    if (remaining <= 0) break;
+    const prefix = `## ${skill.name}\n`;
+    if (remaining <= prefix.length) break;
+    const content = skill.content.slice(0, remaining - prefix.length);
+    included.push(`${prefix}${content}`);
+    remaining -= prefix.length + content.length + 2;
   }
-  if (selection.indexEntries.length) {
-    parts.push(
-      "Tienes disponibles estas habilidades adicionales. Si la conversación necesita una, dilo con naturalidad y podrás usar su contenido en el siguiente mensaje:\n" +
-      selection.indexEntries.map(entry => `- ${entry.name}: ${entry.description}`).join("\n")
-    );
-  }
-  return parts.join("\n\n");
+  return included.length ? `${heading}\n${included.join("\n\n")}` : "";
 }
 
 export function splitInstructionsIntoSkills(instructions: string): Array<{ name: string; description: string; content: string; triggers: string; alwaysActive: boolean }> {
