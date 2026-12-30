@@ -899,7 +899,7 @@ export function registerApiRoutes(app: Express) {
     const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 80) : "";
     const { data: current, error: currentError } = await auth.db.from("agent_config").select("public_slug").eq("owner_id", auth.id).maybeSingle();
     if (currentError) return jsonError(res, 500, "No se pudo cargar el enlace público.");
-    const rawSlug = current?.public_slug || newPublicSlug();
+    const rawSlug = current?.public_slug && /^[a-f0-9]{12}$/.test(current.public_slug) ? current.public_slug : newPublicSlug();
     const { data, error } = await auth.db.from("agent_config").upsert({ owner_id: auth.id, public_slug: rawSlug, public_chat_enabled: enabled, public_display_name: displayName }, { onConflict: "owner_id" }).select("public_slug,public_chat_enabled,public_display_name").single();
     if (error) return jsonError(res, 500, error.code === "23505" ? "Ese enlace ya lo usa otro negocio. Elige otro." : "No se pudo guardar el enlace público.");
     return res.json({ publicSlug: data.public_slug, publicChatEnabled: data.public_chat_enabled, publicDisplayName: data.public_display_name });

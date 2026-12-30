@@ -71,16 +71,11 @@ export default function PublicChatSettings({ locked, config, loading, onSaved }:
               <span className="wa-field-label">Nombre visible del agente</span>
               <input value={displayName} onChange={event => setDisplayName(event.target.value)} placeholder="Ej. El agente de Mi Tienda" maxLength={80} />
             </label>
-            <div className="wa-form-field">
-              <span className="wa-field-label">Enlace técnico permanente</span>
-              <span className="wa-field-hint">{publicUrl || "Se generará al guardar por primera vez y no cambiará al editar el nombre."}</span>
-            </div>
           </div>
           <label className="wa-fallback-free-toggle">
             <input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
             <Power size={14} /> Activar el chat para visitantes
           </label>
-          {publicPath && <p className="wa-field-hint">Tu enlace será: <strong>{publicUrl}</strong></p>}
           <div className="wa-card-actions">
             <button type="submit" className="wa-primary-button" disabled={locked || saving}>{saving ? "Guardando…" : "Guardar chat web"}</button>
             {publicPath && enabled && <button type="button" className="wa-secondary-button" onClick={() => void copyLink()}><Copy size={14} /> {copied ? "Copiado" : "Copiar enlace"}</button>}
