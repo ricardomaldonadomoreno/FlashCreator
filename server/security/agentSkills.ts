@@ -30,47 +30,137 @@ function normalize(value: string): string {
     .trim();
 }
 
-function tokenize(value: string): string[] {
-  return normalize(value).split(" ").filter(word => word.length >= 3);
+const RELATED_TERM_GROUPS = [
+  ["precio", "precios", "costo", "costos", "coste", "costes", "cuesta", "cuestan", "valor", "tarifa", "tarifas", "cuanto", "cuanta"],
+  ["envio", "envios", "entrega", "entregas", "despacho", "despachos", "domicilio", "domicilios", "llega", "llegan"],
+  ["devolucion", "devoluciones", "devolver", "reembolso", "reembolsos", "reembolsar", "retorno", "retornos", "cambio", "cambios"],
+  ["horario", "horarios", "hora", "horas", "atencion", "atienden", "abierto", "abierta", "abren", "abre", "cierran", "cerrado", "cerrada", "cuando"],
+  ["ubicacion", "ubicaciones", "direccion", "direcciones", "sucursal", "sucursales", "local", "tienda", "donde", "queda"],
+  ["pago", "pagos", "pagar", "metodo", "metodos", "tarjeta", "tarjetas", "transferencia", "transferencias", "efectivo"],
+  ["disponibilidad", "disponible", "disponibles", "stock", "existencia", "existencias", "hay"],
+  ["contacto", "contactar", "telefono", "telefonos", "celular", "correo", "email", "whatsapp"],
+] as const;
+
+const RELATED_TERMS = new Map<string, string>();
+for (const group of RELATED_TERM_GROUPS) {
+  const canonical = group[0];
+  for (const alias of group) RELATED_TERMS.set(normalize(alias), canonical);
 }
 
 const STOP_WORDS = new Set([
-  "que", "los", "las", "una", "uno", "del", "por", "para", "con", "sin", "como", "cuando",
-  "donde", "este", "esta", "estos", "estas", "eso", "esto", "tambien", "pero", "porque",
-  "hola", "gracias", "quiero", "necesito", "puede", "puedes", "tiene", "tienen", "sobre",
-  "entre", "desde", "hasta", "muy", "mas", "menos", "solo", "sola", "sera", "ser", "estoy",
-  "esta", "están", "estan", "hay", "son", "es", "un", "la", "el", "en", "de", "a", "y", "o",
-  "si", "no", "me", "te", "se", "lo", "le", "les", "mi", "tu", "su", "al", "ya", "hoy",
+  "que", "los", "las", "una", "uno", "del", "por", "para", "con", "sin", "como", "este", "esta", "estos", "estas",
+  "eso", "esto", "tambien", "pero", "porque", "hola", "gracias", "quiero", "necesito", "puede", "puedes", "tiene",
+  "tienen", "sobre", "entre", "desde", "hasta", "muy", "mas", "menos", "solo", "sola", "sera", "ser", "estoy",
+  "estan", "hay", "son", "es", "un", "la", "el", "en", "de", "a", "y", "o", "si", "no", "me", "te", "se",
+  "lo", "le", "les", "mi", "tu", "su", "al", "ya", "hoy", "cual", "quien", "quienes",
 ]);
 
-export function skillRelevance(skill: Pick<AgentSkill, "name" | "description" | "triggers">, userText: string, recentText = ""): number {
-  const text = normalize(`${userText} ${recentText}`);
-  if (!text) return 0;
-  let score = 0;
-  const triggerPhrases = skill.triggers.split(/[,;\n]/).map(part => normalize(part)).filter(part => part.length >= 3);
-  for (const phrase of triggerPhrases) {
-    if (text.includes(phrase)) score += 5;
-  }
-  const nameWords = new Set(tokenize(`${skill.name} ${skill.description}`));
-  const textWords = new Set(tokenize(text));
-  for (const word of nameWords) {
-    if (STOP_WORDS.has(word)) continue;
-    if (textWords.has(word)) score += 1;
-  }
-  return score;
+function canonicalizeWord(word: string): string {
+  const normalized = normalize(word);
+  const singular = normalized.length > 4 && normalized.endsWith("s") ? normalized.slice(0, -1) : normalized;
+  return RELATED_TERMS.get(normalized) ?? RELATED_TERMS.get(singular) ?? singular;
 }
 
-export function selectRelevantSkills(skills: AgentSkillMetadata[], userText: string, recentText = "", maxMatched = 1): AgentSkillMetadata[] {
+function tokenize(value: string): string[] {
+  const tokens = new Set<string>();
+  for (const word of normalize(value).split(" ")) {
+    if (word.length < 3) continue;
+    const canonical = canonicalizeWord(word);
+    if (STOP_WORDS.has(word) && canonical === word) continue;
+    if (STOP_WORDS.has(canonical)) continue;
+    tokens.add(canonical);
+  }
+  return [...tokens];
+}
+
+type TextSkillScore = { score: number; triggerTerms: Set<string>; evidenceTerms: Set<string> };
+
+function scoreSkillText(skill: Pick<AgentSkill, "name" | "description" | "triggers">, text: string): TextSkillScore {
+  const normalizedText = normalize(text);
+  const queryTerms = new Set(tokenize(text));
+  const triggerTerms = new Set<string>();
+  const evidenceTerms = new Set<string>();
+  if (!queryTerms.size) return { score: 0, triggerTerms, evidenceTerms };
+
+  let score = 0;
+  const triggerPhrases = new Map<string, string[]>();
+  for (const part of skill.triggers.split(/[,;\n]/)) {
+    const terms = [...new Set(tokenize(part))];
+    if (terms.length) triggerPhrases.set(terms.join(" "), terms);
+  }
+
+  for (const [phraseKey, terms] of triggerPhrases) {
+    const matched = terms.filter(term => queryTerms.has(term));
+    if (!matched.length) continue;
+    matched.forEach(term => {
+      triggerTerms.add(term);
+      evidenceTerms.add(term);
+    });
+    const fullPhraseMatched = terms.every(term => queryTerms.has(term));
+    const originalPhraseMatched = normalizedText.includes(normalize(phraseKey));
+    if (fullPhraseMatched || originalPhraseMatched) score += 6 + Math.min(2, terms.length - 1);
+    else score += matched.length * 3;
+  }
+
+  const metadataTerms = new Set(tokenize(`${skill.name} ${skill.description}`));
+  for (const term of metadataTerms) {
+    if (!queryTerms.has(term)) continue;
+    score += 1;
+    evidenceTerms.add(term);
+  }
+  return { score, triggerTerms, evidenceTerms };
+}
+
+function isLikelyFollowUp(userText: string): boolean {
+  const text = normalize(userText);
+  if (/^(y|tambien|ademas|entonces|en ese caso)\b/.test(text)) return true;
+  if (/\b(eso|ese|esa|esos|esas|aquello|aquella|mismo|misma|anterior|ahi|alli)\b/.test(text)) return true;
+  const terms = tokenize(userText);
+  if (terms.length !== 1) return false;
+  return /^(cuanto|cuanta|como|cuando|donde|cual|que|quien)(?:\s+(cuesta|vale|es|queda|puedo|aceptan))?$/.test(text);
+}
+
+function scoreSkill(skill: Pick<AgentSkill, "name" | "description" | "triggers">, userText: string, recentText = "") {
+  const current = scoreSkillText(skill, userText);
+  let score = current.score;
+  if (recentText.trim() && isLikelyFollowUp(userText)) {
+    const context = scoreSkillText(skill, recentText);
+    score += Math.min(5, Math.round(context.score * 0.35));
+  }
+  return { ...current, score, currentScore: current.score };
+}
+
+export function skillRelevance(skill: Pick<AgentSkill, "name" | "description" | "triggers">, userText: string, recentText = ""): number {
+  return scoreSkill(skill, userText, recentText).score;
+}
+
+export function selectRelevantSkills(skills: AgentSkillMetadata[], userText: string, recentText = "", maxMatched = 2): AgentSkillMetadata[] {
   const active = (skills ?? []).filter(skill => skill.is_active);
   const alwaysSkills = active.filter(skill => skill.always_active);
-  const matchedSkills = active
+  const limit = Math.max(0, Math.min(2, maxMatched));
+  const candidates = active
     .filter(skill => !skill.always_active)
-    .map(skill => ({ skill, score: skillRelevance(skill, userText, recentText) }))
+    .map(skill => ({ skill, ...scoreSkill(skill, userText, recentText) }))
     .filter(entry => entry.score > 0)
-    .sort((a, b) => b.score - a.score || a.skill.position - b.skill.position)
-    .slice(0, maxMatched)
-    .map(entry => entry.skill);
-  return [...alwaysSkills, ...matchedSkills];
+    .sort((a, b) => b.score - a.score || a.skill.position - b.skill.position);
+
+  const matched: typeof candidates = [];
+  const coveredTerms = new Set<string>();
+  for (const candidate of candidates) {
+    if (matched.length >= limit) break;
+    if (!matched.length) {
+      matched.push(candidate);
+      candidate.evidenceTerms.forEach(term => coveredTerms.add(term));
+      continue;
+    }
+    const hasDistinctCurrentSignal = candidate.currentScore >= 3
+      && [...candidate.evidenceTerms].some(term => !coveredTerms.has(term));
+    if (!hasDistinctCurrentSignal) continue;
+    matched.push(candidate);
+    candidate.evidenceTerms.forEach(term => coveredTerms.add(term));
+  }
+
+  return [...alwaysSkills, ...matched.map(entry => entry.skill)];
 }
 
 export function buildSkillsPromptBlock(skills: AgentSkill[], maxChars = 4_800): string {

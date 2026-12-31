@@ -556,7 +556,7 @@ async function loadRelevantAgentSkills(db: Supabase, ownerId: string, userText: 
 
 async function buildAgentContext(db: Supabase, ownerId: string, userText: string, history: Array<{ role: string; content: string }>, purpose: AgentPromptPurpose) {
   const boundedHistory = limitAgentHistory(history);
-  const recentText = boundedHistory.slice(-4).map(item => item.content).join("\n");
+  const recentText = boundedHistory.slice(-2).map(item => item.content).join("\n");
   const [{ data: config }, { data: products }, skills] = await Promise.all([
     db.from("agent_config").select("agent_instructions,general_knowledge").eq("owner_id", ownerId).maybeSingle(),
     db.from("agent_products").select("title,keywords,description,price,currency,product_type,web_url,availability,extra_details").eq("owner_id", ownerId).eq("is_active", true).order("position", { ascending: true }).limit(3),

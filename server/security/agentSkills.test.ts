@@ -40,14 +40,38 @@ describe("agent skills selection", () => {
     expect(selectRelevantSkills([inactive, irrelevant].map(metadata), "hola")).toEqual([]);
   });
 
-  it("selects at most one matched skill by default", () => {
+  it("does not reuse old context for a greeting", () => {
+    const plan = skill({ id: "plan", name: "Plan Oro", triggers: "plan oro" });
+    expect(selectRelevantSkills([metadata(plan)], "hola", "Me interesa conocer el Plan Oro.")).toEqual([]);
+  });
+
+  it("selects only one card when multiple cards match the same generic topic", () => {
     const many = [0, 1, 2, 3, 4].map(i => skill({ id: `s${i}`, position: i, triggers: "precio" }));
     expect(selectRelevantSkills(many.map(metadata), "precio").map(item => item.id)).toEqual(["s0"]);
   });
 
-  it("uses recent conversation text to resolve short follow-ups", () => {
-    const sales = skill({ id: "sales", triggers: "forma de pago" });
-    expect(selectRelevantSkills([metadata(sales)], "¿y aceptan tarjeta?", "¿Qué forma de pago aceptan?")).toHaveLength(1);
+  it("can select two cards when the current question clearly mentions distinct topics", () => {
+    const pricing = skill({ id: "price", name: "Precios", description: "Costos y tarifas", triggers: "precio, costo", position: 0 });
+    const shipping = skill({ id: "shipping", name: "Envíos", description: "Entregas a domicilio", triggers: "envío, entrega", position: 1 });
+    const selected = selectRelevantSkills([metadata(pricing), metadata(shipping)], "¿Cuánto cuesta y también hacen envíos?");
+    expect(selected.map(item => item.id)).toEqual(["price", "shipping"]);
+  });
+
+  it("normalizes common Spanish synonyms and plurals without another model call", () => {
+    const shipping = skill({ id: "shipping", name: "Entregas", description: "Costos de entrega", triggers: "precio, entrega" });
+    expect(selectRelevantSkills([metadata(shipping)], "¿Cuánto cuestan los envíos?").map(item => item.id)).toEqual(["shipping"]);
+  });
+
+  it("uses the current topic first and does not load stale history for a direct new question", () => {
+    const pricing = skill({ id: "price", name: "Plan Oro", triggers: "precio, plan oro", position: 0 });
+    const location = skill({ id: "location", name: "Ubicación", description: "Dirección de la sucursal", triggers: "dónde, dirección, sucursal", position: 1 });
+    const selected = selectRelevantSkills([metadata(pricing), metadata(location)], "¿Dónde está la sucursal?", "Me gustaría saber el precio del Plan Oro.");
+    expect(selected.map(item => item.id)).toEqual(["location"]);
+  });
+
+  it("uses recent context only to resolve a short follow-up", () => {
+    const plan = skill({ id: "plan", name: "Plan Oro", description: "Información del plan Oro", triggers: "plan oro" });
+    expect(selectRelevantSkills([metadata(plan)], "¿y eso?", "Me interesa conocer el Plan Oro.").map(item => item.id)).toEqual(["plan"]);
   });
 
   it("scores trigger phrases above generic word overlap", () => {
