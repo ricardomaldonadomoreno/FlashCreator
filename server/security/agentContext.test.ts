@@ -41,12 +41,11 @@ describe("shared agent context", () => {
     expect(bounded.at(-1)?.content).toContain("9:");
   });
 
-  it("selects relevant business knowledge and products instead of dumping the full catalog", () => {
-    const prompt = buildAgentSystemPrompt(promptOptions());
+  it("sends the whole knowledge and catalog when they fit, whatever the question says", () => {
+    const prompt = buildAgentSystemPrompt(promptOptions({ userText: "¿A qué hora abren?" }));
     expect(prompt).toContain("plan Oro cuesta 49 USD");
-    expect(prompt).toContain("Plan Oro");
-    expect(prompt).not.toContain("Café molido");
-    expect(prompt).not.toContain("El horario de atención");
+    expect(prompt).toContain("El horario de atención");
+    expect(prompt).toContain("Café molido");
     expect(prompt).not.toContain("INSTRUCCIONES_LEGACY_LARGAS");
   });
 
