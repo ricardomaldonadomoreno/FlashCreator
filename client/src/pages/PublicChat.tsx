@@ -118,6 +118,7 @@ export default function PublicChat() {
     } catch (error) {
       const alert = alertFromError(error);
       setChatAlert(alert);
+      setMessages(messages); // el texto vuelve al cuadro; así el reintento no lo duplica
       setInput(message);
       if (alert.kind === "provider-error" || alert.kind === "network" || alert.kind === "provider-missing") setRetryText(message);
     } finally {
@@ -156,13 +157,6 @@ export default function PublicChat() {
             </button>
           )}
         </header>
-
-        {chatAlert && !disabled && (
-          <div className="wa-webchat-banner" role="alert">
-            <AlertTriangle size={15} />
-            <span><strong>{chatAlert.title}.</strong> {chatAlert.text}</span>
-          </div>
-        )}
 
         <div className="wa-webchat-body" ref={scrollRef}>
           <div className="wa-webchat-encryption">
