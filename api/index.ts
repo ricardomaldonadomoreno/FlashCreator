@@ -16,7 +16,6 @@ export default async function handler(req: any, res: any) {
     if (!res.headersSent) {
       return res.status(500).json({
         error: "No se pudo inicializar la API.",
-        detail: error instanceof Error ? error.message : String(error),
       });
     }
   }
