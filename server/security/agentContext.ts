@@ -18,7 +18,7 @@ type AgentProductContext = {
 export const MAX_AGENT_HISTORY_MESSAGES = 6;
 export const MAX_AGENT_HISTORY_CHARS = 2_400;
 export const MAX_AGENT_HISTORY_MESSAGE_CHARS = 900;
-export const MAX_AGENT_SYSTEM_PROMPT_CHARS = 8_000;
+export const MAX_AGENT_SYSTEM_PROMPT_CHARS = 16_000;
 
 const CONTEXT_STOP_WORDS = new Set([
   "que", "los", "las", "una", "uno", "del", "por", "para", "con", "sin", "como", "cuando", "donde",
@@ -60,34 +60,20 @@ export function limitAgentHistory(history: Array<{ role: string; content: string
   return bounded.filter((item): item is AgentHistoryMessage => Boolean(item));
 }
 
+/** Todo el conocimiento si cabe; si no, primero las líneas que coinciden con la pregunta y luego el resto. */
 function selectRelevantKnowledge(knowledge: string, userText: string, maxChars: number): string {
   const source = knowledge.trim();
-  if (!source) return "";
-  const parts = source.split(/\n+|(?<=[.!?])\s+/).map(text => text.trim()).filter(Boolean);
-  if (source.length <= 240 && parts.length <= 1) return source;
+  if (source.length <= maxChars) return source;
   const queryWords = words(userText);
-  if (!queryWords.size) return source.length <= 240 ? source : "";
-  const ranked = parts.map((text, index) => ({
-    text,
+  const ranked = source.split(/\n+|(?<=[.!?])\s+/).map((text, index) => ({
+    text: text.trim(),
     index,
-    score: [...words(text)].reduce((total, word) => total + Number(queryWords.has(word)), 0),
-  })).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
-  if (!ranked.length) return source.length <= 240 ? source : "";
-  const selected = ranked.slice(0, 8).sort((a, b) => a.index - b.index).map(item => item.text).join("\n");
-  return limitText(selected, maxChars);
-}
-
-function selectRelevantProducts(products: AgentProductContext[], userText: string): AgentProductContext[] {
-  if (!products.length) return [];
-  const query = words(userText);
-  const intent = /\b(producto|productos|servicio|servicios|curso|programa|precio|cuanto|costo|comprar|compra|pagar|pago|catalogo|oferta|plan|disponible|disponibilidad|envio|entrega|venden|vende)\b/.test(normalize(userText));
-  const ranked = products.map((product, index) => {
-    const labels = words(`${product.title ?? ""} ${product.keywords ?? ""}`);
-    const score = [...labels].reduce((total, word) => total + Number(query.has(word)), 0);
-    return { product, index, score };
-  }).filter(item => item.score > 0).sort((a, b) => b.score - a.score || a.index - b.index);
-  if (ranked.length) return ranked.slice(0, 2).map(item => item.product);
-  return intent ? products.slice(0, 1) : [];
+    score: [...words(text)].filter(word => queryWords.has(word)).length,
+  })).sort((a, b) => b.score - a.score || a.index - b.index);
+  let used = 0;
+  const selected = ranked.filter(item => (used += item.text.length + 1) <= maxChars);
+  if (!selected.length) return limitText(source, maxChars);
+  return selected.sort((a, b) => a.index - b.index).map(item => item.text).join("\n");
 }
 
 export function buildAgentSystemPrompt(options: {
@@ -101,9 +87,9 @@ export function buildAgentSystemPrompt(options: {
 }): string {
   const skillsBlock = buildSkillsPromptBlock(options.skills);
   const fallbackInstructions = skillsBlock ? "" : limitText(options.legacyInstructions, 1_600);
-  const knowledge = selectRelevantKnowledge(options.generalKnowledge, options.userText, 900);
-  const relevantProducts = selectRelevantProducts(options.products ?? [], options.userText);
-  const productText = relevantProducts.length ? limitText(JSON.stringify(relevantProducts), 1_200) : "";
+  const knowledge = selectRelevantKnowledge(options.generalKnowledge, options.userText, 6_000);
+  const products = options.products ?? [];
+  const productText = products.length ? limitText(JSON.stringify(products), 4_000) : "";
   const taskInstruction = options.purpose === "human_review_draft"
     ? "Redacta solo un borrador para revisión humana; no afirmes que el mensaje fue enviado."
     : "Responde directamente a la persona que escribió.";
@@ -113,7 +99,7 @@ export function buildAgentSystemPrompt(options: {
     limitText(options.intro, 160),
     skillsBlock || fallbackInstructions || "Sigue las instrucciones generales del agente del negocio.",
     knowledge ? `Conocimiento del negocio pertinente:\n${knowledge}` : "",
-    productText ? `Productos pertinentes:\n${productText}` : "",
+    productText ? `Productos del negocio:\n${productText}` : "",
     taskInstruction,
     commonOutputRules,
   ].filter(Boolean).join("\n\n").slice(0, MAX_AGENT_SYSTEM_PROMPT_CHARS);
