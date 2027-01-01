@@ -457,9 +457,8 @@ async function requestProvider(provider: string, apiKey: string, payload: Record
     const response = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-      // Anthropic exige max_tokens en su API: se incluye solo si el payload
-      // lo trae, sin inventar ningún número fijo desde esta app.
-      body: JSON.stringify({ model, ...(typeof payload.max_tokens === "number" ? { max_tokens: payload.max_tokens } : {}), temperature: payload.temperature, ...(system ? { system } : {}), messages: messages.filter((item: any) => item.role !== "system") }),
+      // Anthropic rechaza la solicitud si falta max_tokens.
+      body: JSON.stringify({ model, max_tokens: payload.max_tokens ?? 1024, temperature: payload.temperature, ...(system ? { system } : {}), messages: messages.filter((item: any) => item.role !== "system") }),
     });
     const raw: any = await response.json().catch(() => ({}));
     const text = Array.isArray(raw.content) ? raw.content.filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n") : "";
@@ -614,7 +613,8 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
   // fijada en Ajustes/Agente, con una instrucción breve, sin cargar la base
   // de conocimiento (miles de caracteres hacían devolver vacío al modelo
   // gratuito fijo aunque el ping básico de Ajustes sí pasaba).
-  if (!provider?.encrypted_api_key || !provider.model) throw new Error("no_provider_configured");
+  const automatic = isAutomaticFreeChain(provider);
+  if (!provider?.encrypted_api_key || (!provider.model && !automatic)) throw new Error("no_provider_configured");
   const includeKnowledge = options.includeKnowledge !== false;
   let systemPrompt: string;
   const boundedHistory = limitAgentHistory(history);
@@ -627,10 +627,6 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
     systemPrompt = "Eres el agente de Im Bot. Responde en español, de forma clara, amable y natural. Esta es una prueba de conexión: no uses conocimiento del negocio. Si falta información, dilo claramente.";
   }
   const apiKey = decryptSecret(provider.encrypted_api_key);
-  // Sin resolveOpenRouterCall ni cadena: el modelo guardado va solo, tal
-  // cual quedó fijo tras el ping. Recién si falla al conversar, el ping de
-  // Ajustes vuelve a probar la lista fresca y deja otro modelo fijo.
-  const call = { model: provider.model, fallbackModels: [] as string[] };
   // Sin max_tokens fijo: el límite de salida lo define el modelo que
   // responde en OpenRouter, no esta app (fijarlo provocaba 402 por tokens).
   const chatPayload = { temperature: 0.5, messages: [
@@ -638,24 +634,31 @@ async function generateAgentReply(db: Supabase, ownerId: string, message: string
       ...contextHistory,
       { role: "user", content: message },
     ] };
-  const chatStartedAt = Date.now();
-  let attempt = await requestProvider(provider.provider, apiKey, chatPayload, call.model, provider.base_url, call.fallbackModels, false);
-  // Algunos modelos gratuitos fijos responden 200 sin texto (vacío) y al
-  // instante: un solo reintento con el MISMO modelo fijo los rescata. Si el
-  // primer intento tardó, fue timeout/lentitud y no se reintenta. No se
-  // cambia el modelo guardado ni se activa ninguna cadena aquí.
-  const firstChatMs = Date.now() - chatStartedAt;
-  const firstReply = providerReplyText(attempt.result);
-  if (attempt.response.ok && !firstReply.trim() && firstChatMs < 15_000) {
-    const retry = await requestProvider(provider.provider, apiKey, chatPayload, call.model, provider.base_url, call.fallbackModels, false);
-    const retryReply = providerReplyText(retry.result);
-    if (retry.response.ok && retryReply.trim()) attempt = retry;
+  // Primero el modelo guardado. En automático, si falla se prueban otros
+  // gratuitos; no se inicia un intento pasados 35 s para no superar los 60 s de Vercel.
+  const startedAt = Date.now();
+  const ask = async (model: string) => {
+    const attempt = await requestProvider(provider.provider, apiKey, chatPayload, model, provider.base_url, [], false, automatic ? 12_000 : undefined);
+    return { ...attempt, reply: attempt.response.ok ? providerReplyText(attempt.result).trim() : "" };
+  };
+  const savedModel: string = provider.model ?? "";
+  let attempt = savedModel ? await ask(savedModel) : null;
+  if (automatic && !attempt?.reply && ![401, 402].includes(attempt?.response.status ?? 0)) {
+    const catalog = await fetchOpenRouterCatalog(apiKey);
+    for (const model of selectDynamicFreeChatModels(catalog ?? [], [savedModel])) {
+      if (Date.now() - startedAt > 35_000) break;
+      attempt = await ask(model);
+      if (attempt.reply) break;
+    }
+  } else if (attempt?.response.ok && !attempt.reply && Date.now() - startedAt < 15_000) {
+    attempt = await ask(savedModel); // respuesta vacía e inmediata: un reintento
   }
-  const { response, result, model: modelUsed } = attempt;
+  if (!attempt) throw new Error("empty_provider_reply");
+  const { response, result, reply, model: modelUsed } = attempt;
   if (!response.ok) throw new Error(`provider_http_${response.status}:${JSON.stringify(result).slice(0, 500)}`);
-  const reply = providerReplyText(result);
-  if (!reply.trim()) throw new Error("empty_provider_reply");
-  return { reply: reply.trim(), modelUsed, usedFallback: modelUsed !== call.model };
+  if (!reply) throw new Error("empty_provider_reply");
+  await rememberWorkingFreeModel(db, ownerId, provider, modelUsed);
+  return { reply, modelUsed, usedFallback: modelUsed !== savedModel };
 }
 
 function parseDate(value: unknown): string {
@@ -1254,6 +1257,7 @@ export function registerApiRoutes(app: Express) {
       const result = await generateAgentReply(db, config.owner_id, message, history);
       return res.json({ reply: result.reply });
     } catch (error) {
+      console.error("[public-chat]", error instanceof Error ? error.message : error);
       if (error instanceof Error && error.message === "no_provider_configured") return jsonError(res, 409, "Este negocio aún no activó su agente.", "provider_missing");
       return jsonError(res, 502, "No se pudo generar la respuesta. Inténtalo de nuevo.", "provider_error");
     }
