@@ -759,13 +759,6 @@ export function registerApiRoutes(app: Express) {
     }
     // OpenRouter nace en modo automático: no se guarda ningún modelo fijo.
     const model = provider === "openrouter" ? null : submittedModel;
-    if (provider !== "openrouter" && model) {
-      try {
-        const { response, result, models } = await fetchOpenRouterTextChatModels(apiKey);
-        if (!response.ok) return jsonError(res, 502, providerErrorMessage(result, response.status));
-        if (!models.some((item: any) => item.id === model)) return jsonError(res, 400, "Selecciona un modelo de texto compatible con Messages o Chat Completions.");
-      } catch { return jsonError(res, 502, "No se pudo comprobar que el modelo de OpenRouter admita respuestas de texto."); }
-    }
     try {
       if (activate) await auth.db.from("agent_providers").update({ is_active: false }).eq("owner_id", auth.id);
       const { data, error } = await auth.db.from("agent_providers").insert({ owner_id: auth.id, provider, label, encrypted_api_key: encryptSecret(apiKey), base_url: baseUrl, model, fallback_models: [], fallback_free_only: true, is_active: activate }).select("id,owner_id,provider,label,encrypted_api_key,base_url,model,fallback_models,fallback_free_only,is_active,created_at,updated_at").single();
@@ -1608,7 +1601,7 @@ export function registerApiRoutes(app: Express) {
     if (insertError || !pending) return jsonError(res, 500, "No se pudo registrar el mensaje pendiente.");
     try {
       const token = decryptSecret(integration.meta_access_token_encrypted);
-      const version = process.env.META_GRAPH_VERSION || "v25.0";
+      const version = process.env.META_GRAPH_VERSION || "v27.0";
       const response = await fetch(`https://graph.facebook.com/${version}/${integration.phone_number_id}/messages`, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: conversation.contact_wa_id, type: "text", text: { body } }),
